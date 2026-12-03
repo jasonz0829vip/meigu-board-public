@@ -203,6 +203,7 @@ footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-si
       <div class="card">
         <h3>期货与美元</h3>
         <table><thead><tr><th>标的</th><th>最新</th><th>涨跌幅</th></tr></thead><tbody id="tb-fut"></tbody></table>
+        <div class="note" id="futNote" style="margin-top:6px">期货行情源：新浪 hf_NQ / hf_ES 为主，Yahoo NQ=F / ES=F 备用；NQ/ES 为 CME E-mini 主力合约。源报价时间拉取中…</div>
       </div>
       <div class="card">
         <h3>亚洲市场</h3>
@@ -520,6 +521,20 @@ function paintQuoteStatus(){
 }
 var fgWorkerAt=0;       /* 恐惧贪婪最近一次由 Worker 中继渲染的时间 */
 
+/* 期货 NQ/ES 标注：行情源 + 合约 + 源报价时间（Dot 2026-12-03 要求）。
+   源报价时间是行情源自己的报价时间（新浪 hf_ 自带 / Yahoo regularMarketTime），
+   与页面“行情抓取最后成功”（中继拉取时间）不同；拉不到时不冒充。 */
+function futSrcLabel(q, code, name){
+  if(!q||!isNum(q.price)) return name+"：暂无数据";
+  var src = q.src==="yahoo" ? ("Yahoo "+(code==="nq"?"NQ=F":"ES=F")) : ("新浪 hf_"+code.toUpperCase());
+  var t = q.srcTime || "—";
+  return name+"："+src+" · CME E-mini "+(code==="nq"?"纳指100":"标普500")+"期货主力合约 · 源报价 "+t+"（北京时间）";
+}
+function renderFutNote(quotes){
+  var el=$("futNote"); if(!el||!quotes) return;
+  el.textContent = futSrcLabel(quotes.nq,"nq","NQ")+"；"+futSrcLabel(quotes.es,"es","ES")+"。";
+}
+
 function fetchWorkerQuotes(){
   return fetchJSON(QUOTES_API+"?_="+Date.now(), 10000).then(function(j){
     if(!j||!j.ok||!j.quotes){ quoteErr="中继响应异常：ok="+(j?String(j.ok):"无")+"、quotes 字段"+(j&&j.quotes?"存在":"缺失"); return false; }
@@ -528,6 +543,7 @@ function fetchWorkerQuotes(){
       var q=j.quotes[WORKER_QUOTE_MAP[pk]];
       if(q&&isNum(q.price)){ setQuote(pk, q.price, q.chg_pct, q.chg); applied++; }
     });
+    renderFutNote(j.quotes);
     if(j.fear_greed&&isNum(j.fear_greed.value)){
       fgWorkerAt=Date.now();
       var v=Math.round(j.fear_greed.value);
