@@ -1,0 +1,1197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>美股看板 · 公开实时版</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#f4f5f3; --panel:#ffffff; --panel2:#eceee9; --line:#d8dcd2; --line2:#c3c9bb;
+  --ink:#16181d; --ink2:#4c5261; --ink3:#7a8191;
+  --up:#c81e1e; --up-bg:#fdecec; --down:#0a7a43; --down-bg:#e6f4ec; --flat:#6b7280;
+  --amber:#9a6a00; --amber-bg:#fdf3d7; --red-bg:#fdecec;
+  --accent:#16181d; --accent-ink:#ffffff;
+  --chip:#eceee9; --shadow:0 1px 2px rgba(20,24,20,.06);
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:"IBM Plex Sans","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#101214; --panel:#171a1d; --panel2:#1f2327; --line:#2c3136; --line2:#3a4046;
+    --ink:#eceff1; --ink2:#aab2ba; --ink3:#767f88;
+    --up:#ff6b5e; --up-bg:#3a1d1a; --down:#3ecf8e; --down-bg:#123527; --flat:#9aa3ab;
+    --amber:#e8b93e; --amber-bg:#3a2f10; --red-bg:#3a1d1a;
+    --accent:#eceff1; --accent-ink:#101214; --chip:#1f2327; --shadow:none;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.5}
+button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:2.25rem}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--flat)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 12px 28px}
+
+/* 顶部数据条 */
+.topbar{position:sticky;top:0;z-index:30;background:var(--bg);padding-top:10px}
+.asof{background:var(--accent);color:var(--accent-ink);border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;box-shadow:var(--shadow)}
+.asof .t1{font-size:16px;font-weight:700;letter-spacing:.01em}
+.asof .t2{font-size:12.5px;opacity:.82}
+.asof .test{display:inline-block;background:#e8b93e;color:#221a00;font-weight:700;border-radius:5px;padding:1px 7px;font-size:12px}
+.asof .test[hidden]{display:none}
+.asof.err{background:#7a1610;color:#ffe9e6}
+.quote-meta{display:flex;flex-wrap:wrap;gap:2px 16px;padding:7px 2px 0;font-size:12px;color:var(--ink2)}
+.quote-meta b{color:var(--ink);font-weight:600}
+
+/* 页签 */
+.tabs{display:flex;gap:6px;margin:12px 0 14px;border-bottom:2px solid var(--line);padding-bottom:0}
+.tab{appearance:none;border:0;background:transparent;color:var(--ink2);font:inherit;font-size:15.5px;font-weight:600;padding:9px 16px;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px;min-height:44px}
+.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--up)}
+.tab:focus-visible{outline:2px solid var(--up);outline-offset:2px}
+.panel{display:none}.panel.on{display:block}
+
+/* 通用卡片与表格 */
+.grid{display:grid;gap:12px}
+@media(min-width:900px){.grid.c2{grid-template-columns:1fr 1fr}.grid.c3{grid-template-columns:repeat(3,1fr)}.grid.c4{grid-template-columns:repeat(4,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:var(--shadow)}
+.card h3{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink2);letter-spacing:.06em}
+.card h3 .sub{font-weight:400;letter-spacing:0;color:var(--ink3);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{font-size:11.5px;color:var(--ink3);font-weight:500;text-align:right;padding:3px 4px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child{text-align:left}
+td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle}
+td:first-child{text-align:left}
+tr:last-child td{border-bottom:0}
+td .nm{font-weight:600}
+td .tk{color:var(--ink3);font-size:11.5px;font-family:var(--mono)}
+.pill{display:inline-block;min-width:64px;text-align:center;border-radius:5px;padding:1px 6px;font-family:var(--mono);font-size:12.5px}
+.pill.u{background:var(--up-bg);color:var(--up)} .pill.d{background:var(--down-bg);color:var(--down)} .pill.f{background:var(--chip);color:var(--flat)}
+.stale{opacity:.55}
+.note{font-size:12px;color:var(--ink2)}
+.warn{background:var(--amber-bg);color:var(--amber);border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:12px}
+.errbox{background:var(--red-bg);border-radius:8px;padding:10px 14px;font-size:14px;font-weight:600;margin-bottom:12px}
+.big{font-size:24px;font-weight:700;font-family:var(--mono);letter-spacing:-.01em}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
+.kv:last-child{border-bottom:0}
+.kv .k{color:var(--ink2)}
+.badge{display:inline-block;border-radius:20px;padding:1px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.badge.ok{background:var(--down-bg);color:var(--down)}
+.badge.warn{background:var(--amber-bg);color:var(--amber)}
+.badge.bad{background:var(--up-bg);color:var(--up)}
+.badge.na{background:var(--chip);color:var(--ink3)}
+/* 恐惧贪婪 */
+.fg-wrap{display:flex;gap:14px;align-items:center}
+.fg-num{font-size:44px;font-weight:700;font-family:var(--mono);line-height:1}
+.fg-bar{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#c81e1e 0%,#e07b39 35%,#d9b23c 55%,#7cb342 75%,#0a7a43 100%);position:relative;min-width:110px}
+.fg-dot{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;background:var(--panel);border:3px solid var(--ink);transform:translate(-50%,-50%)}
+.fg-old{opacity:.55}
+/* 穿透条 */
+.lt-row{display:grid;grid-template-columns:74px 1fr 118px;gap:10px;align-items:center;padding:4px 0;font-size:13.5px}
+.lt-bar{height:14px;background:var(--panel2);border-radius:4px;overflow:hidden}
+.lt-fill{height:100%;background:var(--ink);opacity:.82;border-radius:4px}
+.lt-row:nth-child(1) .lt-fill{background:var(--up);opacity:.9}
+.lt-row:nth-child(2) .lt-fill{background:#c9962e;opacity:.95}
+/* A股 */
+tr.anom td{background:var(--up-bg)}
+.tag{display:inline-block;border-radius:4px;padding:0 6px;font-size:12px;font-weight:700}
+.tag.hot{background:var(--up);color:#fff}
+.tag.calm{background:var(--chip);color:var(--ink2)}
+.anom-list{font-size:13px}
+.anom-list div{padding:5px 0;border-bottom:1px dashed var(--line)}
+.anom-list div:last-child{border-bottom:0}
+/* 搜索与折叠 */
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.toolbar input[type="search"]{flex:1;min-width:180px;padding:8px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:14px}
+.toolbar select{padding:8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
+details.folds{margin-top:6px}
+details.folds summary{cursor:pointer;color:var(--ink2);font-size:13px;padding:8px 0;min-height:36px}
+.table-scroll{overflow-x:auto}
+@media(max-width:640px){
+  .lt-row{grid-template-columns:64px 1fr 96px}
+  .fg-num{font-size:36px}
+  .big{font-size:20px}
+  td .tk{display:block}
+  .etf-table{font-size:12px}
+  .etf-table th,.etf-table td{padding:4px 2px;white-space:normal}
+  .etf-table td:first-child{min-width:104px}
+  .etf-table .num{white-space:nowrap}
+}
+.conclusion{font-size:15px;line-height:1.75;white-space:pre-wrap}
+footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
+.sec-title{font-size:15px;font-weight:700;margin:18px 0 8px}
+.sec-title:first-child{margin-top:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="asof" id="asofBar">
+      <span class="t1" id="asofText">持仓与策略数据加载中…</span>
+      <span class="t2">持仓与策略每工作日 10:05 / 14:05 / 22:05 更新 · 行情实时拉取</span>
+      <span class="t2" id="snapErr" style="color:var(--up);font-weight:700"></span>
+      <span class="test" id="testBadge" hidden>测试快照 · 正式数据待更新器写入</span>
+    </div>
+    <div class="quote-meta">
+      <span>行情抓取最后成功：<b class="num" id="quoteTime">—</b></span>
+      <span id="quoteStatus" role="status">实时拉取中…</span>
+      <span>行情源：服务端中继为主 · 新浪 / Yahoo 备用</span>
+      <span>红涨绿跌（恐惧贪婪除外）</span>
+      <span id="mktSession">—</span>
+    </div>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="看板页签">
+    <button class="tab" role="tab" id="tab-mkt" aria-selected="true" aria-controls="panel-mkt" data-tab="mkt">市场看板</button>
+    <button class="tab" role="tab" id="tab-hold" aria-selected="false" aria-controls="panel-hold" data-tab="hold">我的持仓</button>
+    <button class="tab" role="tab" id="tab-strat" aria-selected="false" aria-controls="panel-strat" data-tab="strat">每日策略</button>
+  </nav>
+
+  <!-- ============ 市场看板 ============ -->
+  <section class="panel on" id="panel-mkt" role="tabpanel" aria-labelledby="tab-mkt">
+    <div id="snapMarketNote"></div>
+    <div class="grid c2">
+      <div class="card" id="fgCard">
+        <h3>CNN 恐惧贪婪指数 <span class="sub">0 极度恐惧 · 100 极度贪婪</span></h3>
+        <div class="fg-wrap">
+          <div><div class="fg-num" id="fgNum">—</div><div id="fgLabel" style="font-weight:700">加载中</div></div>
+          <div class="fg-bar"><div class="fg-dot" id="fgDot" style="left:32%"></div></div>
+        </div>
+        <div class="note" id="fgMeta" style="margin-top:8px">正在向 CNN 官方接口取数…</div>
+        <div class="note num" id="fgHist"></div>
+      </div>
+      <div class="card">
+        <h3>情绪与利率</h3>
+        <table><thead><tr><th>标的</th><th>最新</th><th>涨跌</th><th>涨跌幅</th></tr></thead>
+        <tbody id="tb-macro"></tbody></table>
+        <div class="note" style="margin-top:6px">美债 10 年为收益率（%），涨跌为百分点变动；VIX / VXN 为波动率指数。</div>
+      </div>
+    </div>
+
+    <div class="grid c2" style="margin-top:12px">
+      <div class="card">
+        <h3>9 大科技 <span class="sub">Mag 7 + SPCX + SKHY</span></h3>
+        <table><thead><tr><th>标的</th><th>最新价</th><th>涨跌幅</th></tr></thead><tbody id="tb-big9"></tbody></table>
+      </div>
+      <div class="card">
+        <h3>主要指数</h3>
+        <table><thead><tr><th>指数</th><th>最新</th><th>涨跌幅</th></tr></thead><tbody id="tb-idx"></tbody></table>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h3>核心 14 只 <span class="sub">SOXX 成分 + ASML / LRCX / KLAC / WDC / LITE / GLW · SanDisk 紧跟 Micron</span></h3>
+      <div class="table-scroll"><table><thead><tr><th>标的</th><th>最新价</th><th>涨跌</th><th>涨跌幅</th></tr></thead><tbody id="tb-core14"></tbody></table></div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h3>链上代币价 <span class="sub">暗盘参考 · 加密交易所 24 小时交易的代币化股票，非美股盘前盘后价</span></h3>
+      <div class="note" style="margin-bottom:6px">美股休市时代币仍在交易，价格会偏离正股，只反映周末与夜间的市场情绪，不作为买卖依据。偏离幅度 =（代币价 − 正股收盘价）÷ 正股收盘价，正数是代币溢价、负数是折价。</div>
+      <div class="table-scroll"><table><thead><tr><th>代币</th><th>代币价</th><th>正股收盘价</th><th>偏离幅度</th></tr></thead><tbody id="tb-chain"></tbody></table></div>
+      <div class="note" id="chainMeta" style="margin-top:6px"></div>
+    </div>
+
+    <div class="grid c3" style="margin-top:12px">
+      <div class="card">
+        <h3>黄金</h3>
+        <table><thead><tr><th>标的</th><th>最新</th><th>涨跌幅</th></tr></thead><tbody id="tb-gold"></tbody></table>
+      </div>
+      <div class="card">
+        <h3>期货与美元</h3>
+        <table><thead><tr><th>标的</th><th>最新</th><th>涨跌幅</th></tr></thead><tbody id="tb-fut"></tbody></table>
+      </div>
+      <div class="card">
+        <h3>亚洲市场</h3>
+        <table><thead><tr><th>市场</th><th>最新</th><th>涨跌幅</th></tr></thead><tbody id="tb-asia"></tbody></table>
+      </div>
+    </div>
+
+    <!-- A股盘中 -->
+    <h2 class="sec-title" style="margin-top:22px">A 股盘中 · 4 只跟踪 ETF</h2>
+    <div class="card">
+      <div class="table-scroll"><table class="etf-table">
+        <thead><tr><th>ETF / 对应持仓</th><th>价格</th><th>涨跌幅</th><th>当日成交额</th><th>最新 5 分钟量比</th><th>今日放量</th></tr></thead>
+        <tbody id="tb-etf"></tbody>
+      </table></div>
+      <div class="note" id="etfNote" style="margin-top:6px">价格、成交额、量比走服务端中继，量比 ≥2 倍判「放量」；今日放量段与异动定性走东方财富 5 分钟 K 线分析。</div>
+      <div class="note" id="ashareErr" style="color:var(--up);font-weight:700"></div>
+      <div id="triggerLines" style="margin-top:10px"></div>
+    </div>
+    <div class="grid c2" style="margin-top:12px">
+      <div class="card">
+        <h3>今日异动 <span class="sub">放量段（量比 ≥2 倍），最多 8 条</span></h3>
+        <div class="anom-list" id="anomList"><div class="note">等待量比数据…</div></div>
+      </div>
+      <div class="card">
+        <h3>盘中总结</h3>
+        <p id="ashareSummary" style="margin:0;font-size:14px;line-height:1.75">等待 A 股行情…</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 我的持仓 ============ -->
+  <section class="panel" id="panel-hold" role="tabpanel" aria-labelledby="tab-hold">
+    <div id="holdAlert"></div>
+    <div class="grid c4" id="holdOverview"></div>
+    <div class="grid c2" style="margin-top:12px">
+      <div class="card">
+        <h3>穿透分布 <span class="sub">按基金季报地域穿透 · 现金按各基金持仓比例还原</span></h3>
+        <div id="lookthrough"></div>
+      </div>
+      <div>
+        <div class="card">
+          <h3>每日盈亏测算</h3>
+          <div id="dailyPnl"></div>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <h3>A 股敞口</h3>
+          <div id="aShareExp"></div>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="sec-title">全部持仓</h2>
+    <div class="card">
+      <div class="toolbar">
+        <input type="search" id="fundSearch" placeholder="搜索基金名称或代码…" aria-label="搜索基金" />
+        <select id="fundSort" aria-label="排序方式">
+          <option value="amount-desc">按金额从大到小</option>
+          <option value="amount-asc">按金额从小到大</option>
+          <option value="pnl-desc">按日盈亏从大到小</option>
+          <option value="name">按名称</option>
+        </select>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>基金</th><th>金额</th><th>占比</th><th>日盈亏</th><th>净值日期</th></tr></thead>
+        <tbody id="tb-funds"></tbody>
+      </table></div>
+      <details class="folds" id="smallFundsFold">
+        <summary id="smallFundsSummary">展开金额小于 ¥500 的基金</summary>
+        <div class="table-scroll"><table>
+          <thead><tr><th>基金</th><th>金额</th><th>占比</th><th>日盈亏</th><th>净值日期</th></tr></thead>
+          <tbody id="tb-funds-small"></tbody>
+        </table></div>
+      </details>
+      <div class="note" id="fundsNote"></div>
+    </div>
+
+    <h2 class="sec-title">每日定投 · 31 只计划</h2>
+    <div class="card">
+      <div id="dcaSummary"></div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>基金</th><th>分类</th><th>每天扣款</th></tr></thead>
+        <tbody id="tb-dca"></tbody>
+      </table></div>
+      <div class="note" style="margin-top:6px">定投金额由 Jason 自定，本页只作展示与测算口径，不作调整建议。</div>
+    </div>
+  </section>
+
+  <!-- ============ 每日策略 ============ -->
+  <section class="panel" id="panel-strat" role="tabpanel" aria-labelledby="tab-strat">
+    <div id="stratAlert"></div>
+    <div class="card">
+      <h3>当日结论 <span class="sub" id="stratDate"></span></h3>
+      <div class="grid c4" id="stratKpis" style="margin-bottom:10px"></div>
+      <p class="conclusion" id="stratConclusion" style="margin:0">加载中…</p>
+      <div id="adviceSummary" style="margin-top:10px"></div>
+    </div>
+
+    <h2 class="sec-title">护栏</h2>
+    <div class="grid c2" id="guardrails"></div>
+
+    <h2 class="sec-title">卖出线</h2>
+    <div class="grid c2" id="sellLines"></div>
+
+    <div class="card" style="margin-top:12px">
+      <h3>框架速记</h3>
+      <div class="note" style="font-size:13px;line-height:1.8">
+        日上限 ¥10,000 · 周上限 ¥50,000 · 额外档只补纯美指数（无额度时按含美量排序的主动基金）· 硬暂停只停额外档、不停定投 ·
+        破位线 QQQ 645.04 / SOX 8997（收复 = 两者收盘同时站上且连续 2 个交易日）· 退出位 QQQ ≥683.69 且 SOX ≥11235 ·
+        基金上限 ¥2,000,000，超出部分卖出放余额宝。规则是护栏不是判决：额外档按当日局势分析定档。
+      </div>
+    </div>
+  </section>
+
+  <footer>公开版——持仓与策略来自公开快照接口（Jason 真实数据，已授权公开），行情实时拉取；顶部时间即快照时间。若顶部提示数据暂不可用，表示本次未能拉取到最新快照，请稍后刷新。</footer>
+</div>
+
+<script>
+"use strict";
+/* ================= 工具 ================= */
+var $ = function(id){ return document.getElementById(id); };
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+function isNum(x){ return typeof x==="number" && isFinite(x); }
+function fmtNum(x, dec){ if(!isNum(x)) return "—"; return x.toLocaleString("zh-CN",{minimumFractionDigits:dec==null?2:dec, maximumFractionDigits:dec==null?2:dec}); }
+function fmtInt(x){ if(!isNum(x)) return "—"; return Math.round(x).toLocaleString("zh-CN"); }
+function fmtMoney(x){ if(!isNum(x)) return "—"; return "¥"+fmtInt(x); }
+function fmtSignedMoney(x){ if(!isNum(x)) return "—"; return (x>0?"+¥":x<0?"−¥":"¥")+fmtInt(Math.abs(x)); }
+function fmtPct(x, dec){ if(!isNum(x)) return "—"; return (x>0?"+":"")+x.toFixed(dec==null?2:dec)+"%"; }
+function clsPct(x){ if(!isNum(x)||x===0) return "flat"; return x>0?"up":"down"; }
+function bjNow(){ return new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Shanghai"})); }
+function fmtBJTime(d){ try{ return new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",hour12:false,month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(d); }catch(e){ return d.toLocaleString(); } }
+function fmtAsOf(iso){ if(!iso) return "—"; var d=new Date(iso); if(isNaN(d)) return iso; try{ return new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",hour12:false,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).format(d); }catch(e){ return iso; } }
+function pill(pct){ if(!isNum(pct)) return '<span class="pill f">—</span>'; var c=pct>0?"u":pct<0?"d":"f"; return '<span class="pill '+c+'">'+fmtPct(pct)+'</span>'; }
+function fetchJSON(url, timeoutMs){
+  var ctrl=("AbortController" in window)?new AbortController():null;
+  var timer=ctrl?setTimeout(function(){ try{ctrl.abort();}catch(e){} }, timeoutMs||10000):null;
+  var opts=ctrl?{signal:ctrl.signal}:{};
+  return fetch(url, opts).then(function(r){ if(timer)clearTimeout(timer); if(!r.ok) throw new Error("HTTP "+r.status+(r.statusText?" "+r.statusText:"")); return r.json(); },
+    function(e){ if(timer)clearTimeout(timer); throw e; });
+}
+/* 把拉取失败的原始错误整理成「错误名：错误信息」，原样显示在状态行，便于核对到底是哪一跳失败 */
+function errInfo(e){
+  if(!e) return "未知错误";
+  return (e.name||"Error")+"："+(e.message||String(e));
+}
+
+/* ================= 页签 ================= */
+document.querySelectorAll(".tab").forEach(function(btn){
+  btn.addEventListener("click", function(){
+    document.querySelectorAll(".tab").forEach(function(b){ b.setAttribute("aria-selected", b===btn?"true":"false"); });
+    document.querySelectorAll(".panel").forEach(function(p){ p.classList.toggle("on", p.id==="panel-"+btn.dataset.tab); });
+    window.scrollTo({top:0});
+  });
+});
+
+/* ================= 行情：标的注册表 ================= */
+/* sina: [类型, 代码]  yahoo: 备用代码 */
+var REG = {
+  macro: [
+    {key:"vix",  name:"VIX 恐惧指数", sina:["gb","$vix"], yahoo:"^VIX", dec:2},
+    {key:"vxn",  name:"VXN 纳指波动率", sina:null, yahoo:"^VXN", dec:2},
+    {key:"tnx",  name:"美债 10 年收益率", sina:["gb","$tnx"], yahoo:"^TNX", dec:3, suffix:"%", isYield:true}
+  ],
+  big9: [
+    {key:"aapl", name:"苹果", tk:"AAPL"}, {key:"msft", name:"微软", tk:"MSFT"}, {key:"nvda", name:"英伟达", tk:"NVDA"},
+    {key:"amzn", name:"亚马逊", tk:"AMZN"}, {key:"googl", name:"Alphabet", tk:"GOOGL"}, {key:"meta", name:"Meta", tk:"META"},
+    {key:"tsla", name:"特斯拉", tk:"TSLA"}, {key:"spcx", name:"SpaceX", tk:"SPCX"}, {key:"skhy", name:"SK 海力士 ADR", tk:"SKHY"}
+  ],
+  idx: [
+    {key:"qqq", name:"纳指 100 ETF", tk:"QQQ"}, {key:"sox", name:"费城半导体 SOX", sina:null, yahoo:"^SOX"},
+    {key:"soxx", name:"半导体 ETF", tk:"SOXX"}, {key:"ixic", name:"纳斯达克综合", sina:null, yahoo:"^IXIC"},
+    {key:"gspc", name:"标普 500", sina:null, yahoo:"^GSPC"}, {key:"dji", name:"道琼斯", sina:null, yahoo:"^DJI"},
+    {key:"rut", name:"罗素 2000", sina:null, yahoo:"^RUT"}
+  ],
+  core14: ["NVDA","AVGO","MU","SNDK","INTC","AMD","MRVL","AMAT","ASML","LRCX","KLAC","WDC","LITE","GLW"].map(function(t){
+    return {key:"c_"+t.toLowerCase(), name:t, tk:t};
+  }),
+  gold: [
+    {key:"gc", name:"COMEX 黄金期货 GC", sina:["hf","GC"], yahoo:"GC=F", unit:"美元/盎司"},
+    {key:"au9999", name:"AU9999（元/克）", sina:["gds","AU9999"], yahoo:null, dec:2}
+  ],
+  fut: [
+    {key:"nq", name:"纳指期货 NQ", sina:["hf","NQ"], yahoo:"NQ=F"},
+    {key:"es", name:"标普期货 ES", sina:["hf","ES"], yahoo:"ES=F"},
+    {key:"cl", name:"原油期货 CL", sina:["hf","CL"], yahoo:"CL=F", unit:"美元/桶"},
+    {key:"dxy", name:"美元指数", sina:["hf","DINIW"], yahoo:"DX-Y.NYB"}
+  ],
+  asia: [
+    {key:"n225", name:"日经 225", sina:null, yahoo:"^N225"},
+    {key:"ks11", name:"韩国 KOSPI", sina:null, yahoo:"^KS11"},
+    {key:"twii", name:"台湾加权", sina:null, yahoo:"^TWII"},
+    {key:"hsi", name:"恒生指数", sina:["rt","hkHSI"], yahoo:"^HSI"},
+    {key:"hstech", name:"恒生科技", sina:["rt","hkHSTECH"], yahoo:"^HSTECH"}
+  ]
+};
+REG.big9.forEach(function(r){ if(!r.sina) r.sina=["gb", r.tk.toLowerCase()]; if(!r.yahoo) r.yahoo=r.tk; });
+REG.idx.forEach(function(r){ if(r.tk){ if(!r.sina) r.sina=["gb", r.tk.toLowerCase()]; if(!r.yahoo) r.yahoo=r.tk; } });
+REG.core14.forEach(function(r){ r.sina=["gb", r.tk.toLowerCase()]; r.yahoo=r.tk; });
+
+var QUOTES = {}; /* key -> {price, pct, chg, ts} */
+var ALLROWS = [];
+Object.keys(REG).forEach(function(g){ REG[g].forEach(function(r){ r.group=g; ALLROWS.push(r); }); });
+
+function rowHTML(r, cols){
+  var label = esc(r.name) + (r.tk && r.group!=="core14" ? ' <span class="tk">'+esc(r.tk)+'</span>' : (r.group==="core14" ? '' : ''));
+  if(r.group==="core14") label = '<span class="nm">'+esc(r.tk)+'</span>';
+  var cells = '<td>'+label+'</td><td class="num" id="p-'+r.key+'">—</td>';
+  if(cols===4) cells += '<td class="num" id="c-'+r.key+'">—</td>';
+  cells += '<td id="pc-'+r.key+'"><span class="pill f">—</span></td>';
+  return '<tr id="row-'+r.key+'">'+cells+'</tr>';
+}
+$("tb-macro").innerHTML  = REG.macro.map(function(r){return rowHTML(r,4);}).join("");
+$("tb-big9").innerHTML   = REG.big9.map(function(r){return rowHTML(r,3);}).join("");
+$("tb-idx").innerHTML    = REG.idx.map(function(r){return rowHTML(r,3);}).join("");
+$("tb-core14").innerHTML= REG.core14.map(function(r){return rowHTML(r,4);}).join("");
+$("tb-gold").innerHTML   = REG.gold.map(function(r){return rowHTML(r,3);}).join("");
+$("tb-fut").innerHTML    = REG.fut.map(function(r){return rowHTML(r,3);}).join("");
+$("tb-asia").innerHTML   = REG.asia.map(function(r){return rowHTML(r,3);}).join("");
+
+function setQuote(key, price, pct, chg){
+  if(!isNum(price)) return;
+  quoteSetCount++;
+  var old = QUOTES[key];
+  QUOTES[key] = {price:price, pct:isNum(pct)?pct:(old?old.pct:null), chg:isNum(chg)?chg:(old?old.chg:null), ts:Date.now()};
+  var pEl=$("p-"+key), pcEl=$("pc-"+key), cEl=$("c-"+key);
+  var row = ALLROWS.filter(function(r){return r.key===key;})[0];
+  if(pEl) pEl.textContent = fmtNum(price, row&&row.dec!=null?row.dec:(price>=1000?2:2)) + (row&&row.suffix?row.suffix:"");
+  if(cEl) cEl.innerHTML = isNum(QUOTES[key].chg) ? '<span class="'+clsPct(QUOTES[key].chg)+'">'+(QUOTES[key].chg>0?"+":"")+fmtNum(QUOTES[key].chg)+'</span>' : "—";
+  if(pcEl) pcEl.innerHTML = pill(QUOTES[key].pct);
+}
+
+/* ---- 新浪：script 标签加载 ---- */
+function loadSinaScripts(listStr){
+  return new Promise(function(resolve){
+    var s=document.createElement("script");
+    s.src="https://hq.sinajs.cn/list="+listStr+"&_="+Date.now();
+    s.charset="gb18030";
+    var done=false;
+    var finish=function(ok){ if(done) return; done=true; try{document.head.removeChild(s);}catch(e){} resolve(ok); };
+    s.onload=function(){ finish(true); };
+    s.onerror=function(){ finish(false); };
+    setTimeout(function(){ finish(false); }, 9000);
+    document.head.appendChild(s);
+  });
+}
+function sinaVar(name){ try{ var v=window[name]; return (typeof v==="string"&&v.length)?v.split(","):null; }catch(e){ return null; } }
+function parseGb(key){
+  var row=ALLROWS.filter(function(r){return r.key===key;})[0];
+  var f=sinaVar("hq_str_gb_"+row.sina[1]); if(!f||f.length<5) return false;
+  var price=parseFloat(f[1]), pct=parseFloat(f[2]), chg=parseFloat(f[4]);
+  if(!isNum(price)) return false;
+  if(row.isYield){ /* gb_$tnx: price 即收益率 */ }
+  setQuote(key, price, pct, chg); return true;
+}
+function parseHf(key){
+  var row=ALLROWS.filter(function(r){return r.key===key;})[0];
+  var f=sinaVar("hq_str_hf_"+row.sina[1]); if(!f||f.length<7) return false;
+  var price=parseFloat(f[0]), prev=parseFloat(f[6]);
+  if(!isNum(price)) return false;
+  var pct=isNum(prev)&&prev!==0?(price-prev)/prev*100:null, chg=isNum(prev)?price-prev:null;
+  setQuote(key, price, pct, chg); return true;
+}
+function parseGds(key){
+  var f=sinaVar("hq_str_gds_AU9999"); if(!f||f.length<3) return false;
+  var price=parseFloat(f[0]), prev=parseFloat(f[6]);
+  if(!isNum(price)) return false;
+  var pct=isNum(prev)&&prev!==0?(price-prev)/prev*100:null;
+  setQuote(key, price, pct, null); return true;
+}
+function parseRtHk(key){
+  var row=ALLROWS.filter(function(r){return r.key===key;})[0];
+  var f=sinaVar("hq_str_rt_"+row.sina[1]); if(!f||f.length<8) return false;
+  var price=parseFloat(f[6]), chg=parseFloat(f[7]), pct=parseFloat(f[8]);
+  if(!isNum(price)) return false;
+  setQuote(key, price, pct, chg); return true;
+}
+
+/* ---- Yahoo 备用 ---- */
+function yahooFetch(symbol){
+  var url="https://query1.finance.yahoo.com/v8/finance/chart/"+encodeURIComponent(symbol)+"?interval=1d&range=1d";
+  return fetchJSON(url, 8000).then(function(j){
+    var res=j&&j.chart&&j.chart.result&&j.chart.result[0]; if(!res) return null;
+    var m=res.meta||{}; var price=m.regularMarketPrice, prev=m.chartPreviousClose||m.previousClose;
+    if(!isNum(price)) return null;
+    return {price:price, pct:isNum(prev)&&prev!==0?(price-prev)/prev*100:null, chg:isNum(prev)?price-prev:null};
+  }).catch(function(){ return null; });
+}
+
+/* ---- Worker 行情中继（主链路） ---- */
+var QUOTES_API="https://tuipin-push-sync.netlify.app/api/meigu/quotes";
+/* 页面 key -> Worker key；未列出的 key 继续走新浪 script + Yahoo 备用链路 */
+var WORKER_QUOTE_MAP={
+  vix:"vix", tnx:"tnx", qqq:"qqq", sox:"sox", soxx:"soxx", gc:"gc", au9999:"au9999",
+  nq:"nq", es:"es", cl:"cl", dxy:"diniw", hsi:"hsi",
+  nvda:"NVDA",
+  c_nvda:"NVDA", c_avgo:"AVGO", c_mu:"MU", c_sndk:"SNDK", c_intc:"INTC", c_amd:"AMD",
+  c_mrvl:"MRVL", c_amat:"AMAT", c_asml:"ASML", c_lrcx:"LRCX", c_klac:"KLAC", c_wdc:"WDC",
+  c_lite:"LITE", c_glw:"GLW"
+};
+var quoteSetCount=0;    /* setQuote 成功写入次数，用于判断本轮是否拿到新报价 */
+var quoteOkAt=null;     /* 最近一次实时拉取成功的时间（只在真的拉到新报价时写，绝不用快照时间冒充） */
+var quoteFailAt=null;   /* 最近一次实时拉取失败的时间 */
+var quoteErr="";        /* 最近一次中继 /api/quotes 拉取失败的具体错误（错误名+信息），状态行原样显示便于核对 */
+var quoteRoundStart=0;  /* 本轮拉取开始时间，供 quoteBusy 看门狗判断是否卡死 */
+function paintQuoteStatus(){
+  var tEl=$("quoteTime"), sEl=$("quoteStatus"); if(!tEl) return;
+  if(quoteOkAt){
+    tEl.textContent=fmtBJTime(quoteOkAt)+"（北京时间）";
+    if(sEl) sEl.innerHTML = quoteFailAt ? '<span style="color:var(--up);font-weight:700">最近一次刷新失败 '+fmtBJTime(quoteFailAt)+(quoteErr?'（中继错误：'+esc(quoteErr)+'）':"")+'，当前显示最后成功数据</span>' : "";
+  } else {
+    tEl.textContent="—";
+    if(sEl) sEl.innerHTML = quoteFailAt
+      ? '<span style="color:var(--up);font-weight:700">实时拉取失败（最近一次 '+fmtBJTime(quoteFailAt)+')</span>'+(quoteErr?' · 中继错误：'+esc(quoteErr):"")+' · 当前显示内置快照 '+fmtBJTime(new Date(FALLBACK_AT))+' 的数据'
+      : '实时拉取中… · 当前显示内置快照 '+fmtBJTime(new Date(FALLBACK_AT))+' 的数据';
+  }
+}
+var fgWorkerAt=0;       /* 恐惧贪婪最近一次由 Worker 中继渲染的时间 */
+
+function fetchWorkerQuotes(){
+  return fetchJSON(QUOTES_API+"?_="+Date.now(), 10000).then(function(j){
+    if(!j||!j.ok||!j.quotes){ quoteErr="中继响应异常：ok="+(j?String(j.ok):"无")+"、quotes 字段"+(j&&j.quotes?"存在":"缺失"); return false; }
+    var applied=0;
+    Object.keys(WORKER_QUOTE_MAP).forEach(function(pk){
+      var q=j.quotes[WORKER_QUOTE_MAP[pk]];
+      if(q&&isNum(q.price)){ setQuote(pk, q.price, q.chg_pct, q.chg); applied++; }
+    });
+    if(j.fear_greed&&isNum(j.fear_greed.value)){
+      fgWorkerAt=Date.now();
+      var v=Math.round(j.fear_greed.value);
+      renderFG(v, fgLabel(v), j.fetchedAt?fmtAsOf(j.fetchedAt):"—", "CNN（Worker 中继）", false);
+      $("fgHist").textContent="";
+    }
+    if(applied>0) quoteErr=""; else quoteErr="中继已响应，但返回的 quotes 里没有可用报价";
+    return applied>0;
+  }).catch(function(e){ quoteErr=errInfo(e); return false; /* 失败：保留上次好数据不动表格，错误原文记进 quoteErr，由 paintQuoteStatus 显示在状态行 */ });
+}
+
+var quoteBusy=false;
+function refreshQuotes(){
+  if(quoteBusy) return; quoteBusy=true; quoteRoundStart=Date.now();
+  var startCount=quoteSetCount;
+  var workerOk=false;
+  fetchWorkerQuotes().then(function(ok){
+    workerOk=!!ok;
+    /* 主链路 /api/quotes 一有结果就立刻更新「最后成功」，不等新浪/Yahoo 备用链路跑完——
+       旧写法要等整条备用链（最多 30 个 Yahoo 串行请求）结束才更新时间，页面上时间长期不动 */
+    if(workerOk){ quoteOkAt=new Date(); quoteFailAt=null; paintQuoteStatus(); }
+    /* Worker 未覆盖的 key 才走新浪 script + Yahoo 备用 */
+    var restRows=ALLROWS.filter(function(r){ return !WORKER_QUOTE_MAP[r.key]; });
+    var gbList=[], hfList=[], others=[];
+    restRows.forEach(function(r){
+      if(!r.sina) return;
+      if(r.sina[0]==="gb") gbList.push("gb_"+r.sina[1]);
+      else if(r.sina[0]==="hf") hfList.push("hf_"+r.sina[1]);
+      else others.push(r);
+    });
+    var jobs=[];
+    if(gbList.length) jobs.push(loadSinaScripts(gbList.join(",")));
+    if(hfList.length) jobs.push(loadSinaScripts(hfList.join(",")));
+    if(others.length) jobs.push(loadSinaScripts(others.map(function(r){ return (r.sina[0]==="gds"?"gds_":"rt_")+r.sina[1]; }).join(",")));
+    return Promise.all(jobs).then(function(){
+      restRows.forEach(function(r){
+        if(!r.sina) return;
+        try{
+          if(r.sina[0]==="gb") parseGb(r.key);
+          else if(r.sina[0]==="hf") parseHf(r.key);
+          else if(r.sina[0]==="gds") parseGds(r.key);
+          else if(r.sina[0]==="rt") parseRtHk(r.key);
+        }catch(e){}
+      });
+      /* 缺数的走 Yahoo 备用：并行拉取，单个超时不再串行拖住整轮 */
+      var missing=restRows.filter(function(r){ return r.yahoo && !QUOTES[r.key]; }).slice(0,16);
+      return Promise.all(missing.map(function(r){
+        return yahooFetch(r.yahoo).then(function(q){ if(q) setQuote(r.key,q.price,q.pct,q.chg); });
+      }));
+    });
+  }).then(function(){
+    if(workerOk || quoteSetCount>startCount){
+      quoteOkAt=new Date(); quoteFailAt=null;
+    } else {
+      /* 本轮三条链路都没拿到新报价：明确记一次失败，状态行红字显示，绝不沿用快照/旧时间冒充成功 */
+      quoteFailAt=new Date();
+    }
+    paintQuoteStatus();
+    updateSessionLabel();
+    if(typeof renderChain==="function") renderChain(); /* 正股价变化后同步代币偏离 */
+    quoteBusy=false;
+  }).catch(function(e){
+    if(!workerOk && quoteSetCount<=startCount) quoteFailAt=new Date();
+    if(!quoteErr) quoteErr=errInfo(e);
+    paintQuoteStatus();
+    quoteBusy=false;
+  });
+}
+function updateSessionLabel(){
+  var n=bjNow(), day=n.getDay(), mins=n.getHours()*60+n.getMinutes();
+  var us = (day>=1&&day<=5) ? (mins>=21*60+30||mins<4*60 ? "美股交易时段（含盘前盘后以交易所为准）" : "美股非交易时段 · 显示最近收盘/盘前") : "美股周末 · 显示上周五收盘";
+  $("mktSession").textContent = us;
+}
+
+/* ---- CNN 恐惧贪婪 ---- */
+var FG_FALLBACK = { value:32, label:"恐惧", date:"2026-12-02", hist:"Prev 32 · 1W 33 · 1M 43 · 1Y 45（以官方接口为准）" };
+function fgLabel(v){ return v<25?"极度恐惧":v<45?"恐惧":v<55?"中性":v<75?"贪婪":"极度贪婪"; }
+function renderFG(v, label, dateStr, source, stale){
+  $("fgNum").textContent = v;
+  $("fgLabel").textContent = label;
+  $("fgDot").style.left = Math.max(0,Math.min(100,v))+"%";
+  $("fgCard").classList.toggle("fg-old", !!stale);
+  $("fgMeta").innerHTML = "来源："+esc(source)+" · 最后更新 "+esc(dateStr)+(stale?' · <b>已过期</b>（超过 2 个交易日未更新）':"");
+}
+function loadFG(){
+  if(fgWorkerAt && Date.now()-fgWorkerAt<6*60*1000) return; /* 已由 /api/quotes 的 fear_greed 渲染，优先用它 */
+  var url="https://production.dataviz.cnn.io/index/fearandgreed/graphdata";
+  fetchJSON(url, 8000).then(function(j){
+    var d=j&&j.fear_and_greed; if(!d||!isNum(d.score)) throw new Error("bad");
+    var date=(d.timestamp||"").slice(0,10);
+    renderFG(Math.round(d.score), fgLabel(d.score), date||"—", "CNN 官方接口", false);
+    var h=j.fear_and_greed_historical||{};
+    var parts=[];
+    if(h.previous_close&&isNum(h.previous_close.score)) parts.push("Prev "+Math.round(h.previous_close.score));
+    if(h.previous_1_week&&isNum(h.previous_1_week.score)) parts.push("1W "+Math.round(h.previous_1_week.score));
+    if(h.previous_1_month&&isNum(h.previous_1_month.score)) parts.push("1M "+Math.round(h.previous_1_month.score));
+    if(h.previous_1_year&&isNum(h.previous_1_year.score)) parts.push("1Y "+Math.round(h.previous_1_year.score));
+    $("fgHist").textContent = parts.join(" · ");
+  }).catch(function(){
+    var d0=new Date(FG_FALLBACK.date+"T00:00:00+08:00"), now=Date.now();
+    var stale=(now-d0.getTime())>4*24*3600*1000; /* 约超过 2 个交易日 */
+    renderFG(FG_FALLBACK.value, FG_FALLBACK.label, FG_FALLBACK.date, "CNN 官方接口（本次直连失败，显示最后成功值）", stale);
+    $("fgHist").textContent = FG_FALLBACK.hist;
+  });
+}
+
+/* ================= 链上代币价（暗盘参考） ================= */
+/* 与原板同一套口径与来源：Gate 公开行情（一条请求返回全部交易对）+ CoinGecko xStock 价；
+   KLACX 在 Gate 无交易对、CoinGecko 无报价，快照值取自 CoinCodex（原板同口径），实时刷新取不到时保留快照。
+   CoinGecko 报价护栏与原板一致：24h 成交额 ≥$1,000 直接采用；低于门槛须落在正股 ±40% 内才采用，防陈旧无成交报价。 */
+var CHAIN_DEFS=[
+  {token:"NVDAX", issuer:"xStocks", underlying:"NVDA", nameZh:"英伟达", src:"gate", pair:"NVDAX_USDT", qk:"c_nvda"},
+  {token:"AAPLX", issuer:"xStocks", underlying:"AAPL", nameZh:"苹果", src:"gate", pair:"AAPLX_USDT", qk:"aapl"},
+  {token:"MSFTX", issuer:"xStocks", underlying:"MSFT", nameZh:"微软", src:"cg", cg:"microsoft-xstock", qk:"msft"},
+  {token:"AMZNX", issuer:"xStocks", underlying:"AMZN", nameZh:"亚马逊", src:"gate", pair:"AMZNX_USDT", qk:"amzn"},
+  {token:"GOOGLX", issuer:"xStocks", underlying:"GOOGL", nameZh:"谷歌", src:"gate", pair:"GOOGLX_USDT", qk:"googl"},
+  {token:"METAX", issuer:"xStocks", underlying:"META", nameZh:"Meta", src:"cg", cg:"meta-xstock", qk:"meta"},
+  {token:"TSLAX", issuer:"xStocks", underlying:"TSLA", nameZh:"特斯拉", src:"gate", pair:"TSLAX_USDT", qk:"tsla"},
+  {token:"AVGOX", issuer:"xStocks", underlying:"AVGO", nameZh:"博通", src:"gate", pair:"AVGOX_USDT", qk:"c_avgo"},
+  {token:"MUG", issuer:"Gate 代币化", underlying:"MU", nameZh:"美光科技", src:"gate", pair:"MUG_USDT", qk:"c_mu"},
+  {token:"SNDKG", issuer:"Gate 代币化", underlying:"SNDK", nameZh:"闪迪", src:"gate", pair:"SNDKG_USDT", qk:"c_sndk"},
+  {token:"INTCG", issuer:"Gate 代币化", underlying:"INTC", nameZh:"英特尔", src:"gate", pair:"INTCG_USDT", qk:"c_intc"},
+  {token:"AMDG", issuer:"Gate 代币化", underlying:"AMD", nameZh:"超威半导体", src:"gate", pair:"AMDG_USDT", qk:"c_amd"},
+  {token:"MRVLG", issuer:"Gate 代币化", underlying:"MRVL", nameZh:"迈威尔科技", src:"gate", pair:"MRVLG_USDT", qk:"c_mrvl"},
+  {token:"AMATG", issuer:"Gate 代币化", underlying:"AMAT", nameZh:"应用材料", src:"gate", pair:"AMATG_USDT", qk:"c_amat"},
+  {token:"ASMLX", issuer:"xStocks", underlying:"ASML", nameZh:"阿斯麦", src:"cg", cg:"asml-xstock", qk:"c_asml"},
+  {token:"LRCXG", issuer:"Gate 代币化", underlying:"LRCX", nameZh:"泛林集团", src:"gate", pair:"LRCXG_USDT", qk:"c_lrcx"},
+  {token:"KLACX", issuer:"xStocks", underlying:"KLAC", nameZh:"科磊", src:"cg", cg:"kla-corporation-xstock", qk:"c_klac"},
+  {token:"WDCG", issuer:"Gate 代币化", underlying:"WDC", nameZh:"西部数据", src:"gate", pair:"WDCG_USDT", qk:"c_wdc"},
+  {token:"LITEG", issuer:"Gate 代币化", underlying:"LITE", nameZh:"Lumentum", src:"gate", pair:"LITEG_USDT", qk:"c_lite"},
+  {token:"GLWG", issuer:"Gate 代币化", underlying:"GLW", nameZh:"康宁", src:"gate", pair:"GLWG_USDT", qk:"c_glw"},
+  {token:"SKHYON", issuer:"Ondo", underlying:"SKHY", nameZh:"SK 海力士（美股）", src:"gate", pair:"SKHYON_USDT", qk:"skhy"},
+  {token:"SPCXX", issuer:"xStocks", underlying:"SPCX", nameZh:"SpaceX（太空探索）", src:"gate", pair:"SPCXX_USDT", qk:"spcx"}
+];
+/* 内置快照：原板 2026-12-03 13:15（北京时间）实测值 [代币价, 正股价, 来源]；实时拉取成功后自动覆盖 */
+var CHAIN_SNAP_AT="2026-12-03 13:15（北京时间）";
+var CHAIN_SNAP={
+  NVDAX:[152.57,151.72,"Gate"], AAPLX:[351.5,350.95,"Gate"], MSFTX:[475.77,476.54,"CoinGecko"],
+  AMZNX:[263.51,262.47,"Gate"], GOOGLX:[292.62,291.63,"Gate"], METAX:[648.48,646.3,"CoinGecko"],
+  TSLAX:[426.41,424.59,"Gate"], AVGOX:[342.28,340.36,"Gate"], MUG:[740.58,719.51,"Gate"],
+  SNDKG:[92.42,90.07,"Gate"], INTCG:[61.91,60.5,"Gate"], AMDG:[469.5,457.75,"Gate"],
+  MRVLG:[158.49,153.92,"Gate"], AMATG:[339.71,331.23,"Gate"], ASMLX:[1305.1,1311.45,"CoinGecko"],
+  LRCXG:[205.2,199.11,"Gate"], KLACX:[150.0956,146.96,"CoinCodex"], WDCG:[331.44,323.2,"Gate"],
+  LITEG:[606.28,587.32,"Gate"], GLWG:[118.06,115.73,"Gate"], SKHYON:[137.14,131.38,"Gate"],
+  SPCXX:[141.06,139.87,"Gate"]
+};
+var CHAIN_STATE={};
+CHAIN_DEFS.forEach(function(d){ var s=CHAIN_SNAP[d.token]; if(s) CHAIN_STATE[d.token]={tp:s[0], sp:s[1], srcLabel:s[2]}; });
+function chainStockPrice(d){
+  var q=QUOTES[d.qk]; if(q&&isNum(q.price)) return q.price;
+  var st=CHAIN_STATE[d.token]; return st?st.sp:null;
+}
+function renderChain(){
+  var tb=$("tb-chain"); if(!tb) return;
+  tb.innerHTML=CHAIN_DEFS.map(function(d){
+    var st=CHAIN_STATE[d.token]||{};
+    var tp=st.tp, sp=chainStockPrice(d);
+    var dev=(isNum(tp)&&isNum(sp)&&sp)?(tp-sp)/sp*100:null;
+    return '<tr><td><span class="nm">'+d.token+'</span> <span class="tk">'+esc(d.issuer)+'</span><br><span class="note">正股 '+d.underlying+' · '+esc(d.nameZh)+' · 来源 '+esc(st.srcLabel||"—")+'</span></td>'+
+    '<td class="num">'+(isNum(tp)?fmtNum(tp):"—")+'</td><td class="num">'+(isNum(sp)?fmtNum(sp):"—")+'</td>'+
+    '<td class="num" style="color:var(--ink2)">'+(isNum(dev)?fmtPct(dev):"—")+'</td></tr>';
+  }).join("");
+  var meta=$("chainMeta");
+  if(meta) meta.textContent="共 "+CHAIN_DEFS.length+" 只，覆盖九大科技股与全部核心持仓；内置快照 "+CHAIN_SNAP_AT+"，实时刷新中（Gate / CoinGecko）。";
+}
+var chainBusy=false;
+function fetchChainTokens(){
+  if(chainBusy) return; chainBusy=true;
+  var gateJob=fetchJSON("https://api.gateio.ws/api/v4/spot/tickers", 12000).then(function(arr){
+    if(!Array.isArray(arr)) return;
+    var byPair={}; arr.forEach(function(t){ if(t&&t.currency_pair) byPair[t.currency_pair]=t; });
+    CHAIN_DEFS.forEach(function(d){
+      if(d.src!=="gate") return;
+      var t=byPair[d.pair]; if(!t) return;
+      var last=parseFloat(t.last);
+      if(isNum(last)&&last>0){ var st=CHAIN_STATE[d.token]||{}; st.tp=last; st.srcLabel="Gate"; CHAIN_STATE[d.token]=st; }
+    });
+  }).catch(function(){});
+  var cgDefs=CHAIN_DEFS.filter(function(d){ return d.src==="cg"; });
+  var cgJob=fetchJSON("https://api.coingecko.com/api/v3/simple/price?ids="+cgDefs.map(function(d){return d.cg;}).join(",")+"&vs_currencies=usd&include_24hr_vol=true", 10000).then(function(j){
+    cgDefs.forEach(function(d){
+      var e=j&&j[d.cg]; if(!e||!isNum(e.usd)||e.usd<=0) return;
+      var sp=chainStockPrice(d);
+      var vol=isNum(e.usd_24h_vol)?e.usd_24h_vol:0;
+      if(vol>=1000 || (isNum(sp)&&sp&&Math.abs(e.usd-sp)/sp<=0.4)){
+        var st=CHAIN_STATE[d.token]||{}; st.tp=e.usd; st.srcLabel="CoinGecko"; CHAIN_STATE[d.token]=st;
+      }
+    });
+  }).catch(function(){});
+  Promise.all([gateJob,cgJob]).then(function(){ renderChain(); chainBusy=false; }, function(){ chainBusy=false; });
+}
+
+/* ================= A股盘中 ================= */
+var ETFS=[
+  {code:"510310", secid:"1.510310", sina:"sh510310", name:"沪深300ETF易方达", hold:"对应：华安沪深300联接等宽基持仓"},
+  {code:"588000", secid:"1.588000", sina:"sh588000", name:"科创50ETF华夏", hold:"对应：广发科创50联接A"},
+  {code:"510500", secid:"1.510500", sina:"sh510500", name:"中证500ETF南方", hold:"对应：南方中证500联接A"},
+  {code:"513010", secid:"0.513010", sina:"sh513010", name:"恒生科技ETF易方达", hold:"对应：易方达恒生科技联接A"}
+];
+var ETF_STATE={}; /* code -> {price,pct,amount} */
+var SSE_STATE=null, STAR_STATE=null;
+$("tb-etf").innerHTML = ETFS.map(function(e){
+  return '<tr id="etf-'+e.code+'"><td><span class="nm">'+esc(e.name)+'</span> <span class="tk">'+e.code+'</span><br><span class="note">'+esc(e.hold)+'</span></td>'+
+  '<td class="num" id="etfp-'+e.code+'">—</td><td id="etfpc-'+e.code+'"><span class="pill f">—</span></td>'+
+  '<td class="num" id="etfa-'+e.code+'">—</td><td id="etfvr-'+e.code+'">量比加载中…</td><td class="num" id="etfan-'+e.code+'"><span class="note">数据暂不可用</span></td></tr>';
+}).join("");
+
+function parseSinaFull(code){
+  var f=sinaVar("hq_str_"+code); if(!f||f.length<10) return null;
+  var prev=parseFloat(f[2]), price=parseFloat(f[3]);
+  if(!isNum(price)||!isNum(prev)) return null;
+  return {price:price, prev:prev, pct:prev!==0?(price-prev)/prev*100:null, vol:parseFloat(f[8]), amount:parseFloat(f[9]), date:f[30]||"", time:f[31]||""};
+}
+function parseSinaSimple(code){
+  var f=sinaVar("hq_str_s_"+code); if(!f||f.length<6) return null;
+  return {name:f[0], price:parseFloat(f[1]), chg:parseFloat(f[2]), pct:parseFloat(f[3])};
+}
+function fmtAmount(v){ if(!isNum(v)) return "—"; if(v>=1e8) return "¥"+(v/1e8).toFixed(2)+"亿"; if(v>=1e4) return "¥"+(v/1e4).toFixed(0)+"万"; return "¥"+fmtInt(v); }
+
+function emKline(secid){
+  var url="https://push2his.eastmoney.com/api/qt/stock/kline/get?secid="+secid+"&klt=5&fqt=1&lmt=600&end=20500101&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56,f57";
+  return fetchJSON(url, 8000).then(function(j){
+    var ks=j&&j.data&&j.data.klines; if(!ks||!ks.length) return null;
+    return ks.map(function(s){ var p=s.split(","); return {t:p[0], o:+p[1], c:+p[2], h:+p[3], l:+p[4], vol:+p[5], amt:+p[6]}; });
+  }).catch(function(){ return null; });
+}
+function analyzeKlines(bars){
+  if(!bars||bars.length<10) return null;
+  var days={};
+  bars.forEach(function(b){ var d=b.t.slice(0,10), hm=b.t.slice(11,16); (days[d]=days[d]||{})[hm]=b; });
+  var dayKeys=Object.keys(days).sort(); var today=dayKeys[dayKeys.length-1];
+  var prevDays=dayKeys.slice(0,-1).slice(-5);
+  var slots=Object.keys(days[today]).sort();
+  /* 最新已完成段：最后一根通常为正在形成的段，取倒数第二根为已完成；若最后一根时间已过 5 分钟则用最后一根 */
+  var completed = slots.length>=2 ? slots[slots.length-2] : slots[slots.length-1];
+  function ratio(hm){
+    var cur=days[today][hm]; if(!cur) return null;
+    var vals=prevDays.map(function(d){ return days[d][hm]?days[d][hm].vol:null; }).filter(function(v){return isNum(v)&&v>0;});
+    if(!vals.length) return null;
+    var avg=vals.reduce(function(a,b){return a+b;},0)/vals.length;
+    return avg>0?cur.vol/avg:null;
+  }
+  var latestRatio=ratio(completed);
+  var anoms=[];
+  slots.forEach(function(hm){
+    var r=ratio(hm); if(r==null||r<2) return;
+    var b=days[today][hm];
+    var segPct=b.o!==0?(b.c-b.o)/b.o*100:null;
+    var kind;
+    if(isNum(segPct)&&segPct<=-0.15) kind="偏向获利了结";
+    else if(SSE_STATE&&isNum(SSE_STATE.pct)&&SSE_STATE.pct<0) kind="疑似护盘";
+    else kind="偏向抄底";
+    anoms.push({time:hm, ratio:r, amt:b.amt, pct:segPct, kind:kind});
+  });
+  var maxR=anoms.reduce(function(m,a){return Math.max(m,a.ratio);},0);
+  return {date:today, latestTime:completed, latestRatio:latestRatio, anoms:anoms, maxRatio:maxR};
+}
+
+var ASHARE_API="https://tuipin-push-sync.netlify.app/api/meigu/ashare";
+var ashareBusy=false;
+function inAShareSession(){
+  var n=bjNow(), day=n.getDay(); if(day<1||day>5) return false;
+  var m=n.getHours()*60+n.getMinutes();
+  return (m>=9*60+25&&m<=11*60+32)||(m>=12*60+55&&m<=15*60+5);
+}
+function refreshAShare(){
+  if(ashareBusy) return; ashareBusy=true;
+  fetchJSON(ASHARE_API+"?_="+Date.now(), 10000).then(function(j){
+    if(!j||!j.ok) throw new Error("中继响应异常：未返回 ok 字段");
+    var ae=$("ashareErr"); if(ae) ae.textContent="";
+    (j.etfs||[]).forEach(function(t){
+      if(!t||!t.code) return;
+      ETF_STATE[t.code]={price:t.price, pct:t.chg_pct, amount:t.turnover};
+      var pEl=$("etfp-"+t.code); if(pEl) pEl.textContent=fmtNum(t.price,3);
+      var pcEl=$("etfpc-"+t.code); if(pcEl) pcEl.innerHTML=pill(t.chg_pct);
+      var aEl=$("etfa-"+t.code); if(aEl) aEl.textContent=fmtAmount(t.turnover);
+      var cell=$("etfvr-"+t.code), row=$("etf-"+t.code);
+      if(cell){
+        if(isNum(t.volume_ratio)){
+          var r=t.volume_ratio;
+          if(r>=2){ cell.innerHTML='<span class="num" style="font-weight:700;color:var(--up)">'+r.toFixed(2)+'×</span> <span class="tag hot">放量</span>'; }
+          else { cell.innerHTML='<span class="num">'+r.toFixed(2)+'×</span> <span class="tag calm">无异动</span>'; }
+          if(row) row.classList.toggle("anom", r>=2);
+        } else {
+          /* 量比本次未取到时保留已有数值（快照兜底/上次成功值），不刷成暂不可用 */
+          if(cell.innerHTML.indexOf("×")<0) cell.innerHTML='<span class="note">量比暂不可用</span>';
+          if(row) row.classList.remove("anom");
+        }
+      }
+    });
+    if(j.indices){
+      if(j.indices.sse&&isNum(j.indices.sse.price)) SSE_STATE={price:j.indices.sse.price, pct:j.indices.sse.chg_pct};
+      if(j.indices.star50&&isNum(j.indices.star50.price)) STAR_STATE={price:j.indices.star50.price, pct:j.indices.star50.chg_pct};
+    }
+    renderTriggerLines();
+    /* 5 分钟 K 线异动分析保留为 best-effort：失败不影响上面已渲染的价格/量比 */
+    var jobs=ETFS.map(function(e){ return emKline(e.secid).then(function(bars){ return {e:e, res:analyzeKlines(bars)}; }); });
+    return Promise.all(jobs);
+  }).then(function(results){
+    if(results) results.forEach(function(x){
+      var acell=$("etfan-"+x.e.code);
+      if(!x.res){
+        /* K 线没拉到：从未拿到过数据的明确标「数据暂不可用」；已有数据的保留上次结论，不与「无放量」混为一谈 */
+        if(!x.e._klineOk && acell) acell.innerHTML='<span class="note">数据暂不可用</span>';
+        return;
+      }
+      x.e._klineOk=true;
+      x.e._anoms=x.res.anoms;
+      if(acell) acell.innerHTML = x.res.anoms.length? (x.res.anoms.length+" 段 · 最高 "+x.res.maxRatio.toFixed(1)+"×") : "无放量（0 段）";
+    });
+    if(results) renderAnomsAndSummary();
+    ashareBusy=false;
+  }).catch(function(e){ ashareBusy=false; var ae=$("ashareErr"); if(ae) ae.textContent="A 股中继（/api/ashare）拉取失败："+errInfo(e)+"，当前显示上次/内置快照数据"; }); /* 失败：保留上次好数据，不刷成「—」，错误原文显示在 A 股区便于核对 */
+}
+function renderTriggerLines(){
+  var html="";
+  if(SSE_STATE&&isNum(SSE_STATE.price)){
+    var diff=3700-SSE_STATE.price;
+    var sseTxt = diff>0 ? "上证现价 "+fmtNum(SSE_STATE.price,2)+"，离 3700 还差 "+fmtNum(diff,2)+" 点" : "上证现价 "+fmtNum(SSE_STATE.price,2)+"，已站上 3700";
+    var qdii = (SSE_STATE.price>=3700 && isNum(SSE_STATE.pct) && SSE_STATE.pct>0);
+    html+='<div class="kv"><span class="k">QDII 卖出线（上证 ≥3700 站住 且 当日上涨）</span><span>'+sseTxt+'，上证今日 '+fmtPct(SSE_STATE.pct)+' → <b>'+(qdii?"条件已满足（14:50 终核）":"未触发")+'</b></span></div>';
+    var starPct = STAR_STATE&&isNum(STAR_STATE.pct)?STAR_STATE.pct:(ETF_STATE["588000"]?ETF_STATE["588000"].pct:null);
+    var star = (SSE_STATE.price>=3700 && isNum(starPct) && starPct>=0);
+    html+='<div class="kv"><span class="k">科创50线（上证 ≥3700 且 科创50当日涨幅 ≥0%）</span><span>科创50今日 '+(isNum(starPct)?fmtPct(starPct):"—")+' → <b>'+(star?"条件已满足（14:50 终核）":"未触发")+'</b></span></div>';
+  } else {
+    html='<div class="note">指数行情暂不可用，触发条件待行情恢复后判断。</div>';
+  }
+  $("triggerLines").innerHTML=html;
+}
+function renderAnomsAndSummary(){
+  var haveKline=ETFS.some(function(e){ return e._klineOk; }); /* 是否至少有一只 ETF 真的拿到了 K 线数据 */
+  var all=[];
+  ETFS.forEach(function(e){ (e._anoms||[]).forEach(function(a){ all.push({etf:e.name, code:e.code, time:a.time, ratio:a.ratio, amt:a.amt, pct:a.pct, kind:a.kind}); }); });
+  all.sort(function(a,b){ return b.ratio-a.ratio; });
+  var top=all.slice(0,8);
+  if(!haveKline){
+    $("anomList").innerHTML='<div class="note">数据暂不可用：5 分钟 K 线未取到，今日异动暂时无法判断。</div>';
+  } else if(!top.length){
+    $("anomList").innerHTML='<div class="note">无异动：今日暂无量比 ≥2 倍的放量段。</div>';
+  } else {
+    $("anomList").innerHTML=top.map(function(a){
+      return '<div><span class="num">'+esc(a.time)+'</span> · '+esc(a.etf)+' · <b class="up num">'+a.ratio.toFixed(1)+'×</b> · '+esc(a.kind)+' · 段成交 '+fmtAmount(a.amt)+' · 段涨跌 <span class="'+clsPct(a.pct)+' num">'+fmtPct(a.pct)+'</span></div>';
+    }).join("");
+  }
+  /* 总结段 */
+  var parts=[];
+  if(SSE_STATE&&isNum(SSE_STATE.price)){
+    parts.push("上证报 "+fmtNum(SSE_STATE.price,2)+"（"+fmtPct(SSE_STATE.pct)+"），"+(SSE_STATE.price>=3700?"已站上 3700 点":"离 3700 点还差 "+fmtNum(3700-SSE_STATE.price,2)+" 点")+"，两条卖出线"+(SSE_STATE.price>=3700?"进入 14:50 终核":"均未触发"));
+  }
+  var moved=ETFS.filter(function(e){ return (e._anoms||[]).length>0; });
+  if(moved.length){
+    parts.push(moved.map(function(e){ return e.name+" 今日出现 "+e._anoms.length+" 段放量（最高 "+Math.max.apply(null,e._anoms.map(function(a){return a.ratio;})).toFixed(1)+" 倍）"; }).join("；"));
+    var kinds={}; top.forEach(function(a){ kinds[a.kind]=(kinds[a.kind]||0)+1; });
+    var mainKind=Object.keys(kinds).sort(function(a,b){return kinds[b]-kinds[a];})[0];
+    if(mainKind) parts.push("放量段定性以「"+mainKind+"」为主");
+  } else if(!haveKline) {
+    parts.push("放量段数据暂不可用，今日异动待 5 分钟 K 线数据更新后判断");
+  } else {
+    parts.push("4 只 ETF 今日无放量段（量比均未达 2 倍），盘中无异动");
+  }
+  var hs=ETF_STATE["510310"], kc=ETF_STATE["588000"];
+  if(hs&&kc) parts.push("沪深300ETF "+fmtPct(hs.pct)+"、科创50ETF "+fmtPct(kc.pct));
+  $("ashareSummary").textContent = parts.join("；")+"。";
+  if(!inAShareSession()) $("ashareSummary").textContent += "（当前非 A 股交易时段，以上为最近收盘数据。）";
+}
+
+/* ================= 快照（持仓/策略） ================= */
+var API="https://tuipin-push-sync.netlify.app/api/meigu/current";
+var SNAP=null;
+var DCA=[
+  ["长信美国标准普尔100等权重指数增强(QDII)","纯美指数",500],
+  ["天弘纳斯达克100指数(QDII)D","纯美指数",100],
+  ["大成标普500等权重指数(QDII)A","纯美指数",50],["大成标普500等权重指数(QDII)C","纯美指数",50],
+  ["摩根标普500指数(QDII)A","纯美指数",10],["摩根标普500指数(QDII)C","纯美指数",10],
+  ["摩根纳斯达克100指数(QDII)A","纯美指数",10],["摩根纳斯达克100指数(QDII)C","纯美指数",10],
+  ["建信纳斯达克100指数A(QDII)","纯美指数",10],["建信纳斯达克100指数C(QDII)","纯美指数",10],
+  ["南方纳斯达克100指数(QDII)A","纯美指数",10],["南方纳斯达克100指数(QDII)C","纯美指数",10],
+  ["宝盈纳斯达克100指数(QDII)A","纯美指数",10],["宝盈纳斯达克100指数(QDII)C","纯美指数",10],
+  ["华泰柏瑞纳斯达克100ETF联接(QDII)A","纯美指数",5],
+  ["大成纳斯达克100ETF联接(QDII)A","纯美指数",5],["大成纳斯达克100ETF联接(QDII)C","纯美指数",5],
+  ["万家纳斯达克100指数(QDII)A","纯美指数",5],["万家纳斯达克100指数(QDII)C","纯美指数",5],
+  ["汇添富全球移动互联灵活配置混合(QDII)A","主动",200],["汇添富全球移动互联灵活配置混合(QDII)C","主动",200],
+  ["银华海外数字经济量化选股混合(QDII)C","主动",500],
+  ["建信新兴市场优选混合(QDII)C","主动",500],
+  ["国富全球科技互联混合(QDII)人民币C","主动",500],
+  ["华宝纳斯达克精选股票(QDII)A","主动",200],["华宝纳斯达克精选股票(QDII)C","主动",200],
+  ["华夏移动互联灵活配置混合(QDII)","主动",100],
+  ["天弘全球高端制造混合(QDII)C","主动",100],
+  ["华宝海外科技股票(QDII-FOF-LOF)A","主动",20],["华宝海外科技股票(QDII-FOF-LOF)C","主动",20],
+  ["华泰柏瑞中证韩交所中韩半导体ETF联接(QDII)I","中韩半导体",5]
+];
+$("tb-dca").innerHTML = DCA.map(function(d){ return '<tr><td>'+esc(d[0])+'</td><td style="text-align:right" class="note">'+esc(d[1])+'</td><td class="num">¥'+d[2]+'</td></tr>'; }).join("");
+$("dcaSummary").innerHTML = '<div class="kv"><span class="k">每天自动扣款合计</span><b class="num">¥3,370</b></div>'+
+  '<div class="kv"><span class="k">纯美指数 · 19 只计划</span><span class="num">¥825 / 天</span></div>'+
+  '<div class="kv"><span class="k">主动基金 · 11 只计划</span><span class="num">¥2,540 / 天</span></div>'+
+  '<div class="kv"><span class="k">中韩半导体 · 1 只计划</span><span class="num">¥5 / 天</span></div>';
+
+function unavailable(msg){
+  $("asofBar").classList.add("err");
+  $("asofText").textContent="持仓与策略数据暂不可用";
+  $("holdAlert").innerHTML='<div class="errbox">'+esc(msg||"持仓与策略数据暂不可用")+'——行情部分不受影响，正在自动重试。</div>';
+  $("stratAlert").innerHTML='<div class="errbox">'+esc(msg||"持仓与策略数据暂不可用")+'</div>';
+  $("holdOverview").innerHTML="";
+  $("lookthrough").innerHTML='<div class="note">暂无数据</div>';
+  $("dailyPnl").innerHTML='<div class="note">暂无数据</div>';
+  $("aShareExp").innerHTML='<div class="note">暂无数据</div>';
+  $("stratConclusion").textContent="暂无数据";
+  $("stratKpis").innerHTML="";
+  $("adviceSummary").innerHTML="";
+  $("guardrails").innerHTML='<div class="card"><div class="note">持仓与策略数据暂不可用，护栏待快照恢复后显示。</div></div>';
+  $("sellLines").innerHTML='<div class="card"><div class="note">持仓与策略数据暂不可用，卖出线待快照恢复后显示。</div></div>';
+  $("fundsNote").textContent="持仓明细暂不可用。";
+  var fold=$("smallFundsFold"); if(fold) fold.style.display="none";
+  var tb=$("tb-funds"); if(tb) tb.innerHTML="";
+}
+
+function renderSnapshot(data){
+  SNAP=data;
+  $("asofBar").classList.remove("err");
+  $("asofText").innerHTML="数据截至 "+esc(fmtAsOf(data.as_of))+"（北京时间）"+(data.slot?' · '+esc(data.slot)+" 档":"");
+  $("testBadge").hidden = !(data.slot==="test");
+  $("holdAlert").innerHTML = data.slot==="test" ? '<div class="warn">当前接口为<b>测试快照</b>，仅含部分字段；正式快照（10:00 / 14:00 / 22:00 档）由更新器写入后自动替换，缺失字段显示为「—」。</div>' : "";
+  $("stratAlert").innerHTML = $("holdAlert").innerHTML;
+
+  var h=data.holdings||{};
+  /* 市场快照提示（行情拉不到时用快照里的收盘数兜底说明） */
+  if(data.market){
+    var m=data.market;
+    $("snapMarketNote").innerHTML='<div class="warn">快照行情（'+esc(fmtAsOf(m.snapshot_time))+'）：QQQ 收盘 '+(isNum(m.qqq_close)?fmtNum(m.qqq_close):"—")+' · SOX '+(isNum(m.sox_close)?fmtNum(m.sox_close):"—")+' · VIX '+(isNum(m.vix)?fmtNum(m.vix):"—")+' · 黄金 GC '+(isNum(m.gc)?fmtNum(m.gc):"—")+' · AU9999 '+(isNum(m.au9999)?fmtNum(m.au9999):"—")+' 元/克。上方表格为实时拉取，个别标的拉不到时显示「—」，不以快照价冒充实时价。</div>';
+    if(isNum(m.tnx)) setQuote("tnx", m.tnx, null, null);
+    if(isNum(m.vix)&&!QUOTES["vix"]) setQuote("vix", m.vix, null, null);
+    if(isNum(m.au9999)&&!QUOTES["au9999"]) setQuote("au9999", m.au9999, null, null);
+    if(isNum(m.nq_futures)&&!QUOTES["nq"]) setQuote("nq", m.nq_futures, null, null);
+    if(isNum(m.gc)&&!QUOTES["gc"]) setQuote("gc", m.gc, null, null);
+  }
+
+  /* ---- 持仓总览 ---- */
+  var capGap = h&&data.strategy&&data.strategy.guardrails&&isNum(data.strategy.guardrails.fund_cap_gap) ? data.strategy.guardrails.fund_cap_gap : (isNum(h.total)? 2000000-h.total : null);
+  var lossPct = (isNum(h.total_loss)&&isNum(h.cost)&&h.cost) ? h.total_loss/h.cost*100 : null;
+  $("holdOverview").innerHTML =
+    ovCard("总资产（模型口径）", fmtMoney(h.total), isNum(h.total)?"占 200 万上限 "+(h.total/2000000*100).toFixed(1)+"%":"")+
+    ovCard("成本", fmtMoney(h.cost), "")+
+    ovCard("模型总亏", '<span class="'+(isNum(h.total_loss)?(h.total_loss<0?"down":"up"):"")+'">'+fmtSignedMoney(h.total_loss)+'</span>', isNum(lossPct)?fmtPct(lossPct)+"（模型口径，以支付宝实盘为准）":"")+
+    ovCard("距 200 万上限缺口", fmtMoney(capGap), "超上限部分卖出放余额宝");
+  function ovCard(t,v,s){ return '<div class="card"><h3>'+t+'</h3><div class="big">'+v+'</div>'+(s?'<div class="note">'+esc(s)+'</div>':"")+'</div>'; }
+
+  /* ---- 穿透 ---- */
+  var lt=h.lookthrough||null, ltp=h.lookthrough_pct||{};
+  var rows=[];
+  if(lt){ Object.keys(lt).forEach(function(k){ rows.push({k:k, amt:lt[k], pct:isNum(ltp[k])?ltp[k]:(isNum(h.total)&&h.total?lt[k]/h.total*100:null)}); }); }
+  else { Object.keys(ltp).forEach(function(k){ rows.push({k:k, amt:isNum(h.total)?ltp[k]/100*h.total:null, pct:ltp[k]}); }); }
+  rows.sort(function(a,b){ return (b.pct||0)-(a.pct||0); });
+  var maxPct=rows.length?(rows[0].pct||1):1;
+  $("lookthrough").innerHTML = rows.length ? rows.map(function(r){
+    return '<div class="lt-row"><span>'+esc(r.k)+'</span><div class="lt-bar"><div class="lt-fill" style="width:'+Math.max(1,(r.pct||0)/maxPct*100)+'%"></div></div><span class="num" style="text-align:right">'+fmtMoney(r.amt)+' · '+(isNum(r.pct)?r.pct.toFixed(2)+"%":"—")+'</span></div>';
+  }).join("") : '<div class="note">穿透数据待正式快照写入</div>';
+
+  /* ---- 每日盈亏 ---- */
+  $("dailyPnl").innerHTML =
+    '<div class="kv"><span class="k">今日测算（模型值）</span><b class="num '+(isNum(h.daily_pnl_estimate)?clsPct(h.daily_pnl_estimate):"")+'">'+fmtSignedMoney(h.daily_pnl_estimate)+'</b></div>'+
+    '<div class="note" style="margin-top:6px">'+esc(h.daily_pnl_note||"口径：份额 ×（最新净值 − 前一净值），净值来自东方财富；此为模型测算值，未经当日支付宝截图核对时不等于实盘数。")+'</div>'+
+    '<div class="note">模型数与支付宝实盘分开看：最近一次实盘校准误差约 0.5% 以内；当日无截图时以模型数为准并标注未核对。</div>';
+
+  /* ---- A股敞口 ---- */
+  var ax=h.a_share_exposure||{};
+  $("aShareExp").innerHTML =
+    '<div class="kv"><span class="k">A 股敞口总额</span><b class="num">'+fmtMoney(ax.total)+(isNum(ax.pct)?" · "+ax.pct.toFixed(2)+"%":"")+'</b></div>'+
+    '<div class="kv"><span class="k">主动基金夹带</span><span class="num">'+fmtMoney(ax.active_embedded)+'</span></div>'+
+    '<div class="kv"><span class="k">A 股宽基（主动配置）</span><span class="num">'+fmtMoney(ax.broad)+'</span></div>'+
+    '<div class="note" style="margin-top:6px">两类分开定：宽基是主动配的，夹带是 QDII 主动基金里混入的 A 股仓位（季报口径）。</div>';
+
+  /* 968061（摩根太平洋科技，香港互认基金）：天天基金主站接口无此基金净值，快照管道恒为 null；
+     其最新净值日期以天天基金海外基金页为准（2026-12-01，单位净值 19.1100），快照缺失时在此补齐 */
+  (h.funds||[]).forEach(function(f){ if(f && f.code==="968061" && !f.last_nav_date) f.last_nav_date="2026-12-01"; });
+  renderFunds(h.funds||[], h.total);
+  renderStrategy(data);
+}
+
+var FUNDS=[];
+function renderFunds(funds, total){
+  FUNDS=funds||[];
+  drawFunds();
+  $("fundsNote").textContent = FUNDS.length ? ("共 "+FUNDS.length+" 只 · 数据截至快照时间（见顶部）· 日盈亏为模型测算") : "持仓明细待正式快照写入（当前快照未含 funds 明细）。";
+}
+function fundRow(f, total){
+  var pct=(isNum(f.amount)&&isNum(total)&&total)?f.amount/total*100:null;
+  return '<tr><td><span class="nm">'+esc(f.name)+'</span> <span class="tk">'+esc(f.code||"")+'</span></td>'+
+  '<td class="num">'+fmtMoney(f.amount)+'</td><td class="num">'+(isNum(pct)?pct.toFixed(2)+"%":"—")+'</td>'+
+  '<td class="num '+clsPct(f.pnl)+'">'+fmtSignedMoney(f.pnl)+'</td><td class="num note">'+esc(f.last_nav_date||"—")+'</td></tr>';
+}
+function drawFunds(){
+  var q=($("fundSearch").value||"").trim().toLowerCase();
+  var mode=$("fundSort").value;
+  var total=SNAP&&SNAP.holdings?SNAP.holdings.total:null;
+  var list=FUNDS.filter(function(f){ return !q || (f.name&&f.name.toLowerCase().indexOf(q)>=0) || (f.code&&String(f.code).indexOf(q)>=0); });
+  list.sort(function(a,b){
+    if(mode==="amount-asc") return (a.amount||0)-(b.amount||0);
+    if(mode==="pnl-desc") return (b.pnl||0)-(a.pnl||0);
+    if(mode==="name") return String(a.name).localeCompare(String(b.name),"zh");
+    return (b.amount||0)-(a.amount||0);
+  });
+  var big=list.filter(function(f){ return !isNum(f.amount)||f.amount>=500; });
+  var small=list.filter(function(f){ return isNum(f.amount)&&f.amount<500; });
+  $("tb-funds").innerHTML = big.map(function(f){return fundRow(f,total);}).join("") || '<tr><td colspan="5" class="note" style="text-align:left">无匹配结果</td></tr>';
+  $("tb-funds-small").innerHTML = small.map(function(f){return fundRow(f,total);}).join("");
+  $("smallFundsFold").style.display = small.length? "" : "none";
+  $("smallFundsSummary").textContent = "展开金额小于 ¥500 的基金（"+small.length+" 只）";
+}
+$("fundSearch").addEventListener("input", drawFunds);
+$("fundSort").addEventListener("change", drawFunds);
+
+/* ---- 策略 ---- */
+function badge(state){ /* safe | near | hit | na */
+  if(state==="safe") return '<span class="badge ok">安全</span>';
+  if(state==="near") return '<span class="badge warn">接近</span>';
+  if(state==="hit") return '<span class="badge bad">已触发</span>';
+  return '<span class="badge na">待数据</span>';
+}
+function guardCard(title, bodyHTML, state){
+  return '<div class="card"><h3>'+title+' '+badge(state)+'</h3>'+bodyHTML+'</div>';
+}
+function renderStrategy(data){
+  var s=data.strategy||{}, g=s.guardrails||{};
+  $("stratDate").textContent = s.date?("· "+s.date):"";
+  var kpis=[
+    ["额外档", isNum(s.extra_tier)?"¥"+fmtInt(s.extra_tier):"—"],
+    ["当日总额", isNum(s.day_total)?fmtMoney(s.day_total):"—"],
+    ["其中定投", isNum(s.dca)?fmtMoney(s.dca):"¥3,370"],
+    ["执行状态", s.executed===true?"已执行":s.executed===false?"未执行":"—"]
+  ];
+  $("stratKpis").innerHTML=kpis.map(function(k){ return '<div style="background:var(--panel2);border-radius:8px;padding:8px 10px"><div class="note">'+k[0]+'</div><div class="num" style="font-size:19px;font-weight:700">'+k[1]+'</div></div>'; }).join("");
+  $("stratConclusion").textContent = s.conclusion || "结论待正式快照写入。";
+  $("adviceSummary").innerHTML = data.latest_advice_summary ? '<div class="kv"><span class="k">最新建议摘要</span></div><div style="font-size:14px;line-height:1.7">'+esc(data.latest_advice_summary)+'</div>' : "";
+
+  /* 护栏逐条 */
+  var cards=[];
+  /* 收复 */
+  var recState = g.recovery_confirmed===true ? "safe" : (isNum(g.recovery_count)&&g.recovery_count>=1 ? "near" : (g.recovery_confirmed===false?"hit":"na"));
+  cards.push(guardCard("收复确认（QQQ 与 SOX 同时站上 645.04 / 8997，连续 2 日）",
+    '<div class="kv"><span class="k">状态</span><b>'+(g.recovery_confirmed===true?"已确认收复":g.recovery_confirmed===false?"未确认":"—")+'</b></div>'+
+    '<div class="kv"><span class="k">连续站上线上的天数</span><span class="num">'+(isNum(g.recovery_count)?g.recovery_count+" 天":"—")+'</span></div>'+
+    '<div class="kv"><span class="k">最近收盘 QQQ / SOX</span><span class="num">'+(isNum(g.qqq_close)?fmtNum(g.qqq_close):"—")+" / "+(isNum(g.sox_close)?fmtNum(g.sox_close):"—")+'</span></div>',
+    recState));
+  /* 破位线 */
+  var broke = (isNum(g.qqq_close)&&g.qqq_close<645.04)||(isNum(g.sox_close)&&g.sox_close<8997);
+  cards.push(guardCard("破位线 645.04 / 8997",
+    '<div class="kv"><span class="k">QQQ 收盘 vs 线</span><span class="num">'+(isNum(g.qqq_close)?fmtNum(g.qqq_close)+"（"+(g.qqq_close>=645.04?"+":"")+fmtNum(g.qqq_close-645.04)+"）":"—")+'</span></div>'+
+    '<div class="kv"><span class="k">SOX 收盘 vs 线</span><span class="num">'+(isNum(g.sox_close)?fmtNum(g.sox_close)+"（"+(g.sox_close>=8997?"+":"")+fmtNum(g.sox_close-8997)+"）":"—")+'</span></div>'+
+    '<div class="note" style="margin-top:4px">收盘跌回线下，额外档回到 0（定投不停）。</div>',
+    isNum(g.qqq_close)?(broke?"hit":"safe"):"na"));
+  /* 2.2% 筛查 */
+  var nqState="na";
+  if(isNum(g.nq_now)&&isNum(g.nq_threshold)) nqState = g.nq_now<=g.nq_threshold ? "hit" : (g.nq_now<=g.nq_threshold*1.01 ? "near" : "safe");
+  cards.push(guardCard("2.2% 筛查（定稿时 NQ 较上周五收盘跌 ≥2.2% → 额外档 = 0）",
+    '<div class="kv"><span class="k">基准（上周五 NQ 收盘）</span><span class="num">'+(isNum(g.nq_benchmark)?fmtNum(g.nq_benchmark):"—")+'</span></div>'+
+    '<div class="kv"><span class="k">阈值</span><span class="num">'+(isNum(g.nq_threshold)?fmtNum(g.nq_threshold):"—")+'</span></div>'+
+    '<div class="kv"><span class="k">当前 NQ</span><span class="num">'+(isNum(g.nq_now)?fmtNum(g.nq_now):"—")+'</span></div>',
+    nqState));
+  /* 硬暂停 */
+  var hardState="na";
+  if(isNum(g.total_loss_vs_hard_stop)) hardState = g.total_loss_vs_hard_stop<=0 ? "hit" : (g.total_loss_vs_hard_stop<60000 ? "near" : "safe");
+  else if(isNum(g.qqq_close)) hardState = g.qqq_close<595 ? "hit" : "safe";
+  cards.push(guardCard("硬暂停（QQQ 收盘 <595 或 总亏 ≥¥450,000，只停额外档）",
+    '<div class="kv"><span class="k">QQQ 线 / 现值</span><span class="num">595 / '+(isNum(g.qqq_close)?fmtNum(g.qqq_close):"—")+'</span></div>'+
+    '<div class="kv"><span class="k">总亏线 / 距线</span><span class="num">¥450,000 / '+(isNum(g.total_loss_vs_hard_stop)?"还差 "+fmtMoney(g.total_loss_vs_hard_stop):"—")+'</span></div>',
+    hardState));
+  /* 基金上限 */
+  var capState="na";
+  if(isNum(g.fund_cap_gap)) capState = g.fund_cap_gap<=0 ? "hit" : (g.fund_cap_gap<100000 ? "near" : "safe");
+  cards.push(guardCard("基金上限 ¥2,000,000",
+    '<div class="kv"><span class="k">当前总资产</span><span class="num">'+(SNAP&&SNAP.holdings?fmtMoney(SNAP.holdings.total):"—")+'</span></div>'+
+    '<div class="kv"><span class="k">距上限缺口</span><span class="num">'+(isNum(g.fund_cap_gap)?fmtMoney(g.fund_cap_gap):"—")+'</span></div>'+
+    '<div class="note" style="margin-top:4px">超出部分卖出放余额宝，数字每天按净值重算。</div>',
+    capState));
+  /* 日/周上限 */
+  cards.push(guardCard("日 / 周上限",
+    '<div class="kv"><span class="k">日上限</span><span class="num">¥10,000（今日已用 '+(isNum(s.day_total)?fmtMoney(s.day_total):"—")+'）</span></div>'+
+    '<div class="kv"><span class="k">周上限</span><span class="num">¥50,000</span></div>',
+    isNum(s.day_total)?(s.day_total>10000?"hit":"safe"):"na"));
+  $("guardrails").innerHTML=cards.join("");
+
+  /* 卖出线 */
+  var sl=s.sell_lines||{};
+  function sellCard(name, line){
+    if(!line) return '<div class="card"><h3>'+name+'</h3><div class="note">待正式快照写入</div></div>';
+    var st = line.status==="已触发" ? "hit" : "safe";
+    return '<div class="card"><h3>'+name+' '+badge(line.status?(line.status==="已触发"?"hit":"safe"):"na")+'</h3>'+
+      '<div class="kv"><span class="k">当前状态</span><b>'+esc(line.status||"—")+'</b></div>'+
+      '<div class="kv"><span class="k">触发条件</span><span>'+esc(line.condition||"—")+'</span></div>'+
+      '<div class="kv"><span class="k">计划金额</span><span class="num">'+fmtMoney(line.amount)+'</span></div>'+
+      (line.detail?'<div class="kv"><span class="k">明细</span><span>'+esc(line.detail)+'</span></div>':"")+'</div>';
+  }
+  $("sellLines").innerHTML = sellCard("QDII 线", sl.qdii) + sellCard("科创50线", sl.star50);
+}
+
+var snapRetryUsed=false;
+function snapFailed(msg){
+  if(SNAP){ /* 已有快照（含内置兜底）：不清空页面，把失败的具体错误标在顶部状态区，说明「数据截至」为何停在旧时间 */
+    var se=$("snapErr"); if(se) se.textContent="快照接口更新失败："+(msg||"未知错误")+"（当前显示已有快照，顶部时间为快照时间）";
+    return;
+  }
+  unavailable(msg);
+  if(!snapRetryUsed){ snapRetryUsed=true; setTimeout(loadSnapshot, 20*1000); } /* 首次失败且无旧快照：20 秒后重试一次 */
+}
+function loadSnapshot(){
+  fetchJSON(API+"?_="+Date.now(), 12000).then(function(j){
+    if(!j||!j.ok||!j.data){ snapFailed("中继响应异常：未返回 ok/data 字段"); return; }
+    var se=$("snapErr"); if(se) se.textContent="";
+    renderSnapshot(j.data);
+  }).catch(function(e){ snapFailed(errInfo(e)); });
+}
+
+/* ================= 内置兜底快照（构建时抓取的真实数据；实时拉取成功后自动覆盖） ================= */
+var FALLBACK_AT = "2026-12-03T13:08:14.448+08:00";
+var FALLBACK_QUOTES = {"vix": [18.38, -4.57, -0.88], "tnx": [5.076, 0.44, 0.022], "qqq": [666.26, -0.56, -3.75], "sox": [9626.7975, -2.59, -256.3878], "soxx": [141.16, -2.55, -3.7], "gc": [3676.7, -0.08, -2.8], "au9999": [783.8, 1.29, 10], "nq": [27572.303, 0.57, 157.303], "es": [7421.76, 0.09, 7.01], "cl": [86.832, -0.18, -0.158], "dxy": [105.067, 0.22, 0.231], "hsi": [22692.47, -0.93, -210.46], "c_nvda": [151.72, -3, -4.7], "c_avgo": [340.36, -0.44, -1.5], "c_mu": [719.51, -1.65, -12.07], "c_sndk": [90.07, -4.05, -3.8], "c_intc": [60.5, -3.26, -2.04], "c_amd": [457.75, -1.28, -5.95], "c_mrvl": [153.92, 0.16, 0.25], "c_amat": [331.23, -4.15, -14.33], "c_asml": [1311.45, -1.58, -21.05], "c_lrcx": [199.11, -3.72, -7.7], "c_klac": [146.96, -3.73, -5.7], "c_wdc": [323.2, -4.16, -14.02], "c_lite": [587.32, 1.2, 6.97], "c_glw": [115.73, -2.06, -2.44], "aapl": [350.95, -0.07, -0.24], "msft": [476.54, 0.23, 1.08], "amzn": [262.47, 0.0, -0.01], "googl": [291.63, -2.78, -8.345], "meta": [646.3, -0.26, -1.67], "tsla": [424.59, 0.03, 0.13], "spcx": [139.87, 1.72, 2.37], "skhy": [131.38, -1.94, -2.6], "vxn": [26.46, -2.93, -0.8], "ixic": [24689.01, -0.45, -111.03], "gspc": [7401.26, -0.04, -2.94], "dji": [51257.32, 0.63, 322.02], "rut": [2781.24, 0.55, 15.18], "n225": [61704.75, 1.77, 1072.02], "ks11": [5533.48, 3.45, 184.62], "twii": [42201.8, 1.59, 661.8], "nvda": [151.72, -3, -4.7], "hstech": [3502.97, -1.06, -37.38]};
+var FALLBACK_ASHARE_SUMMARY = "快照（13:08）：上证 3663.23（-0.12%），离 3700 还差 36.77 点，两条卖出线均未触发；沪深300ETF -0.30%、科创50ETF -0.47%、中证500ETF +0.82%、恒生科技ETF -0.66%，快照时点 4 只 ETF 量比均低于 2 倍、无放量异动。实时数据拉取成功后自动更新。";
+var FALLBACK_ASHARE = {"ok": true, "fetchedAt": "2026-12-03T13:08:21.979+08:00", "etfs": [{"code": "510310", "price": 4.022, "chg_pct": -0.3, "turnover": 244460637, "volume_ratio": 0.01}, {"code": "588000", "price": 1.47, "chg_pct": -0.47, "turnover": 5565329305, "volume_ratio": 0.34}, {"code": "510500", "price": 6.659, "chg_pct": 0.82, "turnover": 1381010136, "volume_ratio": 0.36}, {"code": "513010", "price": 0.454, "chg_pct": -0.66, "turnover": 429845192, "volume_ratio": 0.74}], "indices": {"sse": {"price": 3663.2346, "chg_pct": -0.12}, "star50": {"price": 1390.6351, "chg_pct": -0.51}}};
+var FALLBACK_SNAP = {"as_of": "2026-12-03T12:29:03+08:00", "as_of_date": "2026-12-03", "slot": "10:00", "source_advice_file": "fund-daily-20261203-1000.md", "holdings": {"total": 1302958.88, "cost": 1591703.8, "total_loss": -288744.92, "lookthrough": {"美国": 756701.01, "黄金": 187219.62, "中国内地": 165771.8, "韩国": 63671.72, "中国香港": 57567.31, "日本": 37012.01, "中国台湾": 24266.67, "全球未分拆": 3322.08, "新加坡": 2799.85, "印度": 2726.17, "泰国": 1399.93, "德国": 379.79, "荷兰": 120.91}, "lookthrough_pct": {"美国": 58.08, "黄金": 14.37, "中国内地": 12.72, "韩国": 4.89, "中国香港": 4.42, "日本": 2.84, "中国台湾": 1.86, "全球未分拆": 0.25, "新加坡": 0.21, "印度": 0.21, "泰国": 0.11, "德国": 0.03, "荷兰": 0.01}, "a_share_exposure": {"total": 89818.72, "pct": 6.89, "active_embedded": 49463.42, "broad": 40355.3}, "daily_pnl_estimate": 0, "daily_pnl_note": "今日晨间无新公布净值，按 0 计", "funds": [{"code": "022653", "name": "华安黄金ETF联接I", "amount": 148155.6, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018036", "name": "长城全球新能源汽车股票(QDII-LOF)C", "amount": 110832.76, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "968061", "name": "摩根太平洋科技人民币对冲累计", "amount": 70438.41, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008254", "name": "华宝致远混合(QDII)C", "amount": 64770.4, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016701", "name": "银华海外数字经济量化选股混合(QDII)A", "amount": 64739.38, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "501226", "name": "长城全球新能源汽车股票(QDII-LOF)A", "amount": 59826.74, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008253", "name": "华宝致远混合(QDII)A", "amount": 51941.89, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "006555", "name": "浦银全球智能科技股票(QDII)A", "amount": 48590.8, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "014002", "name": "浦银全球智能科技股票(QDII)C", "amount": 35642.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "539002", "name": "建信新兴市场优选混合(QDII)A", "amount": 38922.4, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "270023", "name": "广发全球精选股票(QDII)A", "amount": 34810.21, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018230", "name": "易方达全球优质企业混合(QDII)C", "amount": 32812.19, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "002207", "name": "前海开源金银珠宝混合C", "amount": 31981.46, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018147", "name": "建信新兴市场优选混合(QDII)C", "amount": 33679, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "005698", "name": "华夏全球科技先锋混合(QDII)A", "amount": 30775.29, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "024239", "name": "华夏全球科技先锋混合(QDII)C", "amount": 30112.32, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "013810", "name": "广发科创50联接A", "amount": 28359.08, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "017654", "name": "创金合信全球芯片产业股票(QDII)C", "amount": 31100.61, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "002891", "name": "华夏移动互联灵活配置混合(QDII)", "amount": 28542.04, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021662", "name": "国富亚洲机会股票（QDII）C", "amount": 26579.78, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016702", "name": "银华海外数字经济量化选股混合(QDII)C", "amount": 24683.26, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022184", "name": "富国全球科技互联网股票(QDII)C", "amount": 23701.27, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "006373", "name": "国富全球科技互联混合（QDII）人民币A", "amount": 21609.62, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021842", "name": "国富全球科技互联混合（QDII）人民币C", "amount": 20878.88, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017731", "name": "嘉实全球产业升级股票(QDII)C", "amount": 17725.85, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017730", "name": "嘉实全球产业升级股票(QDII)A", "amount": 17232.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021277", "name": "广发全球精选股票(QDII)C", "amount": 14685.93, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "013308", "name": "易方达恒生科技ETF联接(QDII)A", "amount": 13282.63, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "016665", "name": "天弘全球高端制造混合(QDII)C", "amount": 12839.58, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "519981", "name": "长信美国标准普尔100等权重指数增强(QDII)", "amount": 11155.63, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "100055", "name": "富国全球科技互联网股票(QDII)A", "amount": 11388.11, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016664", "name": "天弘全球高端制造混合(QDII)A", "amount": 8379.65, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "000216", "name": "华安黄金ETF联接A", "amount": 7082.56, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "015202", "name": "汇添富全球移动互联灵活配置混合(QDII)C", "amount": 7364.37, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "001668", "name": "汇添富全球移动互联灵活配置混合(QDII)A", "amount": 7355.15, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017437", "name": "华宝纳斯达克精选股票(QDII)C", "amount": 6673.1, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017436", "name": "华宝纳斯达克精选股票(QDII)A", "amount": 6664.5, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017204", "name": "华宝海外科技股票(QDII-FOF-LOF)C", "amount": 6519.3, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "160119", "name": "南方中证500ETF联接(LOF)A", "amount": 6241.05, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "008776", "name": "华安沪深300ETF联接A", "amount": 5755.17, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "005534", "name": "华夏新时代灵活配置混合(QDII)", "amount": 6335.6, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "501312", "name": "华宝海外科技股票(QDII-FOF-LOF)A", "amount": 4372.53, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008401", "name": "大成标普500等权重指数(QDII)C", "amount": 3751.26, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "096001", "name": "大成标普500等权重指数(QDII)A", "amount": 3747.67, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019441", "name": "万家纳斯达克100指数(QDII)A", "amount": 3302.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019736", "name": "宝盈纳斯达克100指数(QDII)A", "amount": 2777.71, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019737", "name": "宝盈纳斯达克100指数(QDII)C", "amount": 2220.81, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019118", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)E", "amount": 1879.35, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017093", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)C", "amount": 1878.58, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017091", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)A", "amount": 1877.85, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012920", "name": "易方达全球成长精选混合(QDII)A", "amount": 1662.53, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012922", "name": "易方达全球成长精选混合(QDII)C", "amount": 1659.55, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "160213", "name": "国泰纳斯达克100指数(QDII)", "amount": 1466.02, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022681", "name": "华泰柏瑞中证韩交所中韩半导体ETF联接(QDII)I", "amount": 1384.1, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018044", "name": "天弘纳斯达克100指数(QDII)C", "amount": 1119.36, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018043", "name": "天弘纳斯达克100指数(QDII)A", "amount": 1118.7, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "007722", "name": "天弘标普500(QDII-FOF)C", "amount": 963.52, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "007721", "name": "天弘标普500(QDII-FOF)A", "amount": 963.12, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019442", "name": "万家纳斯达克100指数(QDII)C", "amount": 787.09, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019305", "name": "摩根标普500指数(QDII)C", "amount": 468.94, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017641", "name": "摩根标普500指数(QDII)A", "amount": 468.56, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012752", "name": "建信纳斯达克100指数C(QDII)", "amount": 461.28, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "539001", "name": "建信纳斯达克100指数A(QDII)", "amount": 461.15, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019173", "name": "摩根纳斯达克100指数(QDII)C", "amount": 460.17, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019172", "name": "摩根纳斯达克100指数(QDII)A", "amount": 459.8, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016453", "name": "南方纳斯达克100指数(QDII)C", "amount": 460.12, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016452", "name": "南方纳斯达克100指数(QDII)A", "amount": 459.68, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008971", "name": "大成纳斯达克100ETF联接(QDII)C", "amount": 456.64, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "000834", "name": "大成纳斯达克100ETF联接(QDII)A", "amount": 456.38, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019524", "name": "华泰柏瑞纳斯达克100ETF联接(QDII)A", "amount": 258.08, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022525", "name": "天弘纳斯达克100指数(QDII)D", "amount": 210.67, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019548", "name": "招商纳斯达克100ETF联接(QDII)C", "amount": 146.5, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019547", "name": "招商纳斯达克100ETF联接(QDII)A", "amount": 146.44, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "040046", "name": "华安纳斯达克100ETF联接(QDII)A", "amount": 132.57, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "014978", "name": "华安纳斯达克100ETF联接(QDII)C", "amount": 132.36, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021773", "name": "汇添富纳斯达克100ETF联接(QDII)E", "amount": 73.79, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018967", "name": "汇添富纳斯达克100ETF联接(QDII)C", "amount": 73.76, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018966", "name": "汇添富纳斯达克100ETF联接(QDII)A", "amount": 73.74, "pnl": 0, "last_nav_date": "2026-12-01"}]}, "strategy": {"date": "2026-12-03", "extra_tier": 2500, "day_total": 5870, "dca": 3370, "executed": true, "conclusion": "今日总额 5,870 已锁定，不再追加——定投 3,370 照常自动扣 + 额外 2,500 已执行（国富 C ¥2,000 + 建信 C ¥500，Jason 08:28 已报）。14:00 不再做加仓最终决定，改为盘中复核（上证收盘、卖出线 14:50 核查、CRM 跌幅传导）。", "guardrails": {"qqq_close": 666.26, "sox_close": 9626.8, "recovery_count": 4, "recovery_confirmed": true, "nq_benchmark": 26765, "nq_threshold": 26176.17, "nq_now": 27479.51, "hard_stop_qqq": 595, "hard_stop_loss": 450000, "total_loss_vs_hard_stop": 161255.07, "fund_cap": 2000000, "fund_cap_gap": 697041.13}, "sell_lines": {"qdii": {"status": "未触发", "condition": "上证≥3700站住且当日上涨", "amount": 43487, "detail": "嘉实50%/先锋40%/天弘30%"}, "star50": {"status": "未触发", "condition": "上证≥3700且科创50当日涨幅≥0%", "amount": 6841}}}, "market": {"qqq_close": 666.26, "sox_close": 9626.8, "vix": 18.38, "tnx": 5.076, "gc": 3687.31, "au9999": 784.6, "nq_futures": 27479.51, "sse": 3665.1, "sse_chg_pct": -0.07, "star50": 1381.47, "star50_chg_pct": -1.16, "snapshot_time": "2026-12-03T10:00:00+08:00"}, "latest_advice_summary": "今日总额 5,870 已锁定，不再追加——定投 3,370 照常自动扣 + 额外 2,500 已执行（国富 C ¥2,000 + 建信 C ¥500，Jason 08:28 已报）。"};
+function applyFallbacks(){
+  Object.keys(FALLBACK_QUOTES).forEach(function(k){ var q=FALLBACK_QUOTES[k]; setQuote(k, q[0], q[1], q[2]); });
+  fgWorkerAt=Date.now();
+  renderFG(32, fgLabel(32), fmtAsOf(FALLBACK_AT), "CNN（内置快照，实时刷新中）", false);
+  $("fgHist").textContent = FG_FALLBACK.hist;
+  if(!SNAP) renderSnapshot(FALLBACK_SNAP);
+  var j=FALLBACK_ASHARE;
+  (j.etfs||[]).forEach(function(t){
+    if(!t||!t.code) return;
+    ETF_STATE[t.code]={price:t.price, pct:t.chg_pct, amount:t.turnover};
+    var pEl=$("etfp-"+t.code); if(pEl) pEl.textContent=fmtNum(t.price,3);
+    var pcEl=$("etfpc-"+t.code); if(pcEl) pcEl.innerHTML=pill(t.chg_pct);
+    var aEl=$("etfa-"+t.code); if(aEl) aEl.textContent=fmtAmount(t.turnover);
+    var cell=$("etfvr-"+t.code), row=$("etf-"+t.code);
+    if(cell){
+      if(isNum(t.volume_ratio)){
+        var r=t.volume_ratio;
+        if(r>=2){ cell.innerHTML='<span class="num" style="font-weight:700;color:var(--up)">'+r.toFixed(2)+'×</span> <span class="tag hot">放量</span>'; }
+        else { cell.innerHTML='<span class="num">'+r.toFixed(2)+'×</span> <span class="tag calm">无异动</span>'; }
+        if(row) row.classList.toggle("anom", r>=2);
+      } else { cell.innerHTML='<span class="note">量比暂不可用</span>'; }
+    }
+    var ac=$("etfan-"+t.code); if(ac) ac.textContent="无放量（0 段）"; /* 快照时点（13:08）经新浪 5 分钟 K 线核对：4 只均无 ≥2 倍放量段——这是「有数据、无放量」，不是没拉到数据 */
+  });
+  if(j.indices){
+    if(j.indices.sse&&isNum(j.indices.sse.price)) SSE_STATE={price:j.indices.sse.price, pct:j.indices.sse.chg_pct};
+    if(j.indices.star50&&isNum(j.indices.star50.price)) STAR_STATE={price:j.indices.star50.price, pct:j.indices.star50.chg_pct};
+  }
+  renderTriggerLines();
+  ETFS.forEach(function(e){ e._anoms=[]; e._klineOk=true; }); /* 快照时点已核对 K 线（有数据、无放量段）；实时分析成功后覆盖，失败则保留这一已核对结论 */
+  renderAnomsAndSummary();
+  paintQuoteStatus(); /* 尚无实时成功记录：quoteTime 显示 —，状态行明示当前是内置快照、实时拉取中，不拿快照时间冒充「最后成功」 */
+}
+/* ================= 启动与定时 ================= */
+applyFallbacks();
+renderChain();
+loadSnapshot();
+refreshQuotes();
+fetchChainTokens();
+loadFG();
+refreshAShare();
+setInterval(loadSnapshot, 5*60*1000);
+setInterval(function(){ if(quoteBusy && Date.now()-quoteRoundStart>50000) quoteBusy=false; refreshQuotes(); }, 60*1000);
+setInterval(fetchChainTokens, 60*1000);
+setInterval(function(){ loadFG(); }, 5*60*1000);
+setInterval(function(){ if(inAShareSession()) refreshAShare(); }, 60*1000);
+</script>
+</body>
+</html>
