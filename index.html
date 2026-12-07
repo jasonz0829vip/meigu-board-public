@@ -190,7 +190,7 @@ footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-si
 
     <div class="card" style="margin-top:12px">
       <h3>链上代币价 <span class="sub">暗盘参考 · 加密交易所 24 小时交易的代币化股票，非美股盘前盘后价</span></h3>
-      <div class="note" style="margin-bottom:6px">美股休市时代币仍在交易，价格会偏离正股，只反映周末与夜间的市场情绪，不作为买卖依据。偏离幅度 =（代币价 − 正股收盘价）÷ 正股收盘价，正数是代币溢价、负数是折价。</div>
+      <div class="note" style="margin-bottom:6px">美股已实行 23/5 交易，夜盘有官方正股价格；代币价只作交叉验证，周末与维护暂停时才主要反映情绪，不作为买卖依据。偏离幅度 =（代币价 − 正股收盘价）÷ 正股收盘价，正数是代币溢价、负数是折价。</div>
       <div class="table-scroll"><table><thead><tr><th>代币</th><th>代币价</th><th>正股收盘价</th><th>偏离幅度</th></tr></thead><tbody id="tb-chain"></tbody></table></div>
       <div class="note" id="chainMeta" style="margin-top:6px"></div>
     </div>
@@ -616,8 +616,16 @@ function refreshQuotes(){
   });
 }
 function updateSessionLabel(){
-  var n=bjNow(), day=n.getDay(), mins=n.getHours()*60+n.getMinutes();
-  var us = (day>=1&&day<=5) ? (mins>=21*60+30||mins<4*60 ? "美股交易时段（含盘前盘后以交易所为准）" : "美股非交易时段 · 显示最近收盘/盘前") : "美股周末 · 显示上周五收盘";
+  var parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(new Date());
+  var wd="",hh=0,mm=0;
+  parts.forEach(function(p){ if(p.type==="weekday")wd=p.value; if(p.type==="hour")hh=+p.value%24; if(p.type==="minute")mm=+p.value; });
+  var mins=hh*60+mm, us;
+  if(wd==="Sat"||(wd==="Sun"&&mins<21*60)||(wd==="Fri"&&mins>=20*60)) us="美股周末休市 · 显示上周五收盘";
+  else if(mins>=20*60&&mins<21*60) us="美股维护暂停 · 21:00 ET 夜盘开盘";
+  else if(mins>=21*60||mins<4*60) us="美股夜盘时段（23/5）· 正盘收盘价不变，夜盘价单独看";
+  else if(mins<9*60+30) us="美股盘前时段";
+  else if(mins<16*60) us="美股正盘时段";
+  else us="美股盘后时段";
   $("mktSession").textContent = us;
 }
 
