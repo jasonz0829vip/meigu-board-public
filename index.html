@@ -483,8 +483,8 @@ var EXT_LABEL={overnight:"夜盘",pre:"盘前",post:"盘后"};
 function parseGbExt(key,q){
   var row=ALLROWS.filter(function(r){return r.key===key;})[0];
   if(!row||!row.tk||!q) return false;
-  /* Worker 链路没给正盘价时，用新浪正盘价兜底（不覆盖已有报价） */
-  if(isNum(q.regPrice)&&!QUOTES[key]) setQuote(key, q.regPrice, q.regPct, q.regChg);
+  /* 正盘价以新浪为准刷新（中继未覆盖的 big9 此前只能显示快照旧值） */
+  if(isNum(q.regPrice)) setQuote(key, q.regPrice, q.regPct, q.regChg);
   var state=usSessionState();
   if(!EXT_LABEL[state]){ delete EXT[key]; renderExt(key); return false; }
   var m=/^(\w{3}) (\d{2}) (\d{2}):(\d{2})(AM|PM)/.exec(q.extTimeET||"");
