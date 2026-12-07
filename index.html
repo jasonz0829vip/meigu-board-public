@@ -461,7 +461,7 @@ function parseGb(key){
 }
 /* ---- 延长时段价（夜盘/盘前/盘后）：新浪 gb_ 字段 f[21]=延长价 f[22]=相对正盘收盘涨跌% f[23]=涨跌额
    f[24]=延长报价时间（美东，如 "Dec 06 09:17PM EST"）f[25]=正盘收盘时间 f[37]=延长报价 epoch 秒（f[36] 为延长时段成交量）。
-   Yahoo 无夜盘数据（2026-12-07 实测），延长价只走新浪；校验：报价年龄 <12 小时、
+   Yahoo 无夜盘数据（2026-12-07 实测），延长价经中转服务端抓新浪（浏览器直连会被新浪 Referer 校验拒绝）；校验：报价年龄 <12 小时、
    时段标签与当前美东时段一致、新浪正盘价与页面正盘价差 ≤2%，任一不过就不显示，绝不拿旧价冒充。 ---- */
 var EXT={}; /* key -> {price,pct,chg,label,timeET,regDate,epoch} */
 function etNowParts(){
@@ -480,29 +480,35 @@ function usSessionState(){
   return "post";
 }
 var EXT_LABEL={overnight:"夜盘",pre:"盘前",post:"盘后"};
-function parseGbExt(key){
+function parseGbExt(key,q){
   var row=ALLROWS.filter(function(r){return r.key===key;})[0];
-  if(!row||!row.tk) return false;
-  var f=sinaVar("hq_str_gb_"+row.sina[1]); if(!f||f.length<26) return false;
-  var regPrice=parseFloat(f[1]);
+  if(!row||!row.tk||!q) return false;
   /* Worker 链路没给正盘价时，用新浪正盘价兜底（不覆盖已有报价） */
-  if(isNum(regPrice)&&!QUOTES[key]) setQuote(key, regPrice, parseFloat(f[2]), parseFloat(f[4]));
+  if(isNum(q.regPrice)&&!QUOTES[key]) setQuote(key, q.regPrice, q.regPct, q.regChg);
   var state=usSessionState();
   if(!EXT_LABEL[state]){ delete EXT[key]; renderExt(key); return false; }
-  var price=parseFloat(f[21]), pct=parseFloat(f[22]), chg=parseFloat(f[23]);
-  var m=/^(\w{3}) (\d{2}) (\d{2}):(\d{2})(AM|PM)/.exec(f[24]||"");
-  var rm=/^(\w{3}) (\d{2}) /.exec(f[25]||"");
-  if(!isNum(price)||price<=0||!m) { delete EXT[key]; renderExt(key); return false; }
+  var m=/^(\w{3}) (\d{2}) (\d{2}):(\d{2})(AM|PM)/.exec(q.extTimeET||"");
+  var rm=/^(\w{3}) (\d{2}) /.exec(q.regTimeET||"");
+  if(!isNum(q.extPrice)||q.extPrice<=0||!m) { delete EXT[key]; renderExt(key); return false; }
   var hh=(+m[3])%12+(m[5]==="PM"?12:0), emins=hh*60+(+m[4]);
   var label=(emins>=21*60||emins<4*60)?"overnight":(emins<9*60+30?"pre":(emins>=16*60&&emins<20*60?"post":null));
-  var epoch=parseFloat(f[37]), age=isNum(epoch)?Date.now()/1000-epoch:null;
-  var q=QUOTES[key];
-  var crossOk=!q||!isNum(regPrice)||Math.abs(regPrice-q.price)/q.price<=0.02;
+  var age=isNum(q.extEpoch)?Date.now()/1000-q.extEpoch:null;
+  var cur=QUOTES[key];
+  var crossOk=!cur||!isNum(q.regPrice)||Math.abs(q.regPrice-cur.price)/cur.price<=0.02;
   if(label!==state||age==null||age<-300||age>12*3600||!crossOk){ delete EXT[key]; renderExt(key); return false; }
   var MON={Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
-  EXT[key]={price:price,pct:isNum(pct)?pct:null,chg:isNum(chg)?chg:null,label:EXT_LABEL[state],
-    timeET:(hh<10?"0":"")+hh+":"+m[4], regDate:rm?(MON[rm[1]]+"/"+(+rm[2])):"", epoch:epoch};
+  EXT[key]={price:q.extPrice,pct:isNum(q.extPct)?q.extPct:null,chg:isNum(q.extChg)?q.extChg:null,label:EXT_LABEL[state],
+    timeET:(hh<10?"0":"")+hh+":"+m[4], regDate:rm?(MON[rm[1]]+"/"+(+rm[2])):"", epoch:q.extEpoch};
   renderExt(key); return true;
+}
+var NIGHT_API="https://tuipin-push-sync.netlify.app/api/meigu/night";
+function fetchNightQuotes(gbRows){
+  return fetchJSON(NIGHT_API+"?_="+Date.now(), 12000).then(function(j){
+    if(!j||!j.ok||!j.quotes) return false;
+    var n=0;
+    gbRows.forEach(function(r){ try{ if(parseGbExt(r.key, j.quotes[r.tk])) n++; }catch(e){} });
+    return n>0;
+  }).catch(function(){ return false; });
 }
 function renderExt(key){
   var el=$("x-"+key); if(!el) return;
@@ -627,7 +633,6 @@ function refreshQuotes(){
     var restRows=ALLROWS.filter(function(r){ return !WORKER_QUOTE_MAP[r.key]; });
     /* 美股行（有 tk）每轮都拉新浪 gb_：正盘价走中继，夜盘/盘前/盘后价只有新浪有 */
     var gbRows=ALLROWS.filter(function(r){ return r.tk&&r.sina&&r.sina[0]==="gb"; });
-    var gbList=gbRows.map(function(r){ return "gb_"+r.sina[1]; });
     var hfList=[], others=[];
     restRows.forEach(function(r){
       if(!r.sina||r.tk) return;
@@ -635,11 +640,11 @@ function refreshQuotes(){
       else if(r.sina[0]!=="gb") others.push(r);
     });
     var jobs=[];
-    if(gbList.length) jobs.push(loadSinaScripts(gbList.join(",")));
+    /* 夜盘/盘前/盘后价走 Netlify 中转服务端抓新浪（浏览器直连新浪会被 Referer 校验拒绝） */
+    if(gbRows.length) jobs.push(fetchNightQuotes(gbRows));
     if(hfList.length) jobs.push(loadSinaScripts(hfList.join(",")));
     if(others.length) jobs.push(loadSinaScripts(others.map(function(r){ return (r.sina[0]==="gds"?"gds_":"rt_")+r.sina[1]; }).join(",")));
     return Promise.all(jobs).then(function(){
-      gbRows.forEach(function(r){ try{ parseGbExt(r.key); }catch(e){} });
       restRows.forEach(function(r){
         if(!r.sina||r.tk) return;
         try{
