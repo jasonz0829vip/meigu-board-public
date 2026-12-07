@@ -121,6 +121,8 @@ details.folds summary{cursor:pointer;color:var(--ink2);font-size:13px;padding:8p
   .etf-table td:first-child{min-width:104px}
   .etf-table .num{white-space:nowrap}
 }
+.ext-line{font-size:11.5px;line-height:1.45;color:var(--ink2);white-space:nowrap}
+.ext-line b{font-weight:700}
 .conclusion{font-size:15px;line-height:1.75;white-space:pre-wrap}
 footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
 .sec-title{font-size:15px;font-weight:700;margin:18px 0 8px}
@@ -139,7 +141,7 @@ footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-si
     <div class="quote-meta">
       <span>行情抓取最后成功：<b class="num" id="quoteTime">—</b></span>
       <span id="quoteStatus" role="status">实时拉取中…</span>
-      <span>行情源：服务端中继为主 · 新浪 / Yahoo 备用</span>
+      <span>行情源：服务端中继为主 · 夜盘/盘前/盘后价新浪 · Yahoo 备用</span>
       <span>红涨绿跌（恐惧贪婪除外）</span>
       <span id="mktSession">—</span>
     </div>
@@ -190,8 +192,8 @@ footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-si
 
     <div class="card" style="margin-top:12px">
       <h3>链上代币价 <span class="sub">暗盘参考 · 加密交易所 24 小时交易的代币化股票，非美股盘前盘后价</span></h3>
-      <div class="note" style="margin-bottom:6px">美股已实行 23/5 交易，夜盘有官方正股价格；代币价只作交叉验证，周末与维护暂停时才主要反映情绪，不作为买卖依据。偏离幅度 =（代币价 − 正股收盘价）÷ 正股收盘价，正数是代币溢价、负数是折价。</div>
-      <div class="table-scroll"><table><thead><tr><th>代币</th><th>代币价</th><th>正股收盘价</th><th>偏离幅度</th></tr></thead><tbody id="tb-chain"></tbody></table></div>
+      <div class="note" style="margin-bottom:6px">美股已实行 23/5 交易，夜盘有官方正股价格；代币价只作交叉验证，周末与维护暂停时才主要反映情绪，不作为买卖依据。偏离幅度 =（代币价 − 正股价）÷ 正股价，正数是代币溢价、负数是折价；夜盘/盘前/盘后时段正股价取延长时段价（新浪），其余时段取正盘收盘价。</div>
+      <div class="table-scroll"><table><thead><tr><th>代币</th><th>代币价</th><th>正股价</th><th>偏离幅度</th></tr></thead><tbody id="tb-chain"></tbody></table></div>
       <div class="note" id="chainMeta" style="margin-top:6px"></div>
     </div>
 
@@ -409,7 +411,7 @@ Object.keys(REG).forEach(function(g){ REG[g].forEach(function(r){ r.group=g; ALL
 function rowHTML(r, cols){
   var label = esc(r.name) + (r.tk && r.group!=="core14" ? ' <span class="tk">'+esc(r.tk)+'</span>' : (r.group==="core14" ? '' : ''));
   if(r.group==="core14") label = '<span class="nm">'+esc(r.tk)+'</span>';
-  var cells = '<td>'+label+'</td><td class="num" id="p-'+r.key+'">—</td>';
+  var cells = '<td>'+label+'</td><td class="num"><span id="p-'+r.key+'">—</span>'+(r.tk?'<div class="ext-line" id="x-'+r.key+'"></div>':'')+'</td>';
   if(cols===4) cells += '<td class="num" id="c-'+r.key+'">—</td>';
   cells += '<td id="pc-'+r.key+'"><span class="pill f">—</span></td>';
   return '<tr id="row-'+r.key+'">'+cells+'</tr>';
@@ -456,6 +458,59 @@ function parseGb(key){
   if(!isNum(price)) return false;
   if(row.isYield){ /* gb_$tnx: price 即收益率 */ }
   setQuote(key, price, pct, chg); return true;
+}
+/* ---- 延长时段价（夜盘/盘前/盘后）：新浪 gb_ 字段 f[21]=延长价 f[22]=相对正盘收盘涨跌% f[23]=涨跌额
+   f[24]=延长报价时间（美东，如 "Dec 06 09:17PM EST"）f[25]=正盘收盘时间 f[37]=延长报价 epoch 秒（f[36] 为延长时段成交量）。
+   Yahoo 无夜盘数据（2026-12-07 实测），延长价只走新浪；校验：报价年龄 <12 小时、
+   时段标签与当前美东时段一致、新浪正盘价与页面正盘价差 ≤2%，任一不过就不显示，绝不拿旧价冒充。 ---- */
+var EXT={}; /* key -> {price,pct,chg,label,timeET,regDate,epoch} */
+function etNowParts(){
+  var parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(new Date());
+  var o={wd:"",mins:0};
+  parts.forEach(function(p){ if(p.type==="weekday")o.wd=p.value; if(p.type==="hour")o.mins+=(+p.value%24)*60; if(p.type==="minute")o.mins+=+p.value; });
+  return o;
+}
+function usSessionState(){
+  var e=etNowParts(), mins=e.mins;
+  if(e.wd==="Sat"||(e.wd==="Sun"&&mins<21*60)||(e.wd==="Fri"&&mins>=20*60)) return "weekend";
+  if(mins>=20*60&&mins<21*60) return "pause";
+  if(mins>=21*60||mins<4*60) return "overnight";
+  if(mins<9*60+30) return "pre";
+  if(mins<16*60) return "regular";
+  return "post";
+}
+var EXT_LABEL={overnight:"夜盘",pre:"盘前",post:"盘后"};
+function parseGbExt(key){
+  var row=ALLROWS.filter(function(r){return r.key===key;})[0];
+  if(!row||!row.tk) return false;
+  var f=sinaVar("hq_str_gb_"+row.sina[1]); if(!f||f.length<26) return false;
+  var regPrice=parseFloat(f[1]);
+  /* Worker 链路没给正盘价时，用新浪正盘价兜底（不覆盖已有报价） */
+  if(isNum(regPrice)&&!QUOTES[key]) setQuote(key, regPrice, parseFloat(f[2]), parseFloat(f[4]));
+  var state=usSessionState();
+  if(!EXT_LABEL[state]){ delete EXT[key]; renderExt(key); return false; }
+  var price=parseFloat(f[21]), pct=parseFloat(f[22]), chg=parseFloat(f[23]);
+  var m=/^(\w{3}) (\d{2}) (\d{2}):(\d{2})(AM|PM)/.exec(f[24]||"");
+  var rm=/^(\w{3}) (\d{2}) /.exec(f[25]||"");
+  if(!isNum(price)||price<=0||!m) { delete EXT[key]; renderExt(key); return false; }
+  var hh=(+m[3])%12+(m[5]==="PM"?12:0), emins=hh*60+(+m[4]);
+  var label=(emins>=21*60||emins<4*60)?"overnight":(emins<9*60+30?"pre":(emins>=16*60&&emins<20*60?"post":null));
+  var epoch=parseFloat(f[37]), age=isNum(epoch)?Date.now()/1000-epoch:null;
+  var q=QUOTES[key];
+  var crossOk=!q||!isNum(regPrice)||Math.abs(regPrice-q.price)/q.price<=0.02;
+  if(label!==state||age==null||age<-300||age>12*3600||!crossOk){ delete EXT[key]; renderExt(key); return false; }
+  var MON={Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
+  EXT[key]={price:price,pct:isNum(pct)?pct:null,chg:isNum(chg)?chg:null,label:EXT_LABEL[state],
+    timeET:(hh<10?"0":"")+hh+":"+m[4], regDate:rm?(MON[rm[1]]+"/"+(+rm[2])):"", epoch:epoch};
+  renderExt(key); return true;
+}
+function renderExt(key){
+  var el=$("x-"+key); if(!el) return;
+  var e=EXT[key];
+  if(!e){ el.innerHTML=""; return; }
+  var c=isNum(e.pct)?clsPct(e.pct):"flat";
+  el.innerHTML=(e.regDate?"上次常规收盘 "+e.regDate+"<br>":"")+
+    e.label+' <b class="'+c+'">'+fmtNum(e.price)+(isNum(e.pct)?" "+fmtPct(e.pct):"")+'</b> · '+e.timeET+' ET';
 }
 function parseHf(key){
   var row=ALLROWS.filter(function(r){return r.key===key;})[0];
@@ -570,20 +625,23 @@ function refreshQuotes(){
     if(workerOk){ quoteOkAt=new Date(); quoteFailAt=null; paintQuoteStatus(); }
     /* Worker 未覆盖的 key 才走新浪 script + Yahoo 备用 */
     var restRows=ALLROWS.filter(function(r){ return !WORKER_QUOTE_MAP[r.key]; });
-    var gbList=[], hfList=[], others=[];
+    /* 美股行（有 tk）每轮都拉新浪 gb_：正盘价走中继，夜盘/盘前/盘后价只有新浪有 */
+    var gbRows=ALLROWS.filter(function(r){ return r.tk&&r.sina&&r.sina[0]==="gb"; });
+    var gbList=gbRows.map(function(r){ return "gb_"+r.sina[1]; });
+    var hfList=[], others=[];
     restRows.forEach(function(r){
-      if(!r.sina) return;
-      if(r.sina[0]==="gb") gbList.push("gb_"+r.sina[1]);
-      else if(r.sina[0]==="hf") hfList.push("hf_"+r.sina[1]);
-      else others.push(r);
+      if(!r.sina||r.tk) return;
+      if(r.sina[0]==="hf") hfList.push("hf_"+r.sina[1]);
+      else if(r.sina[0]!=="gb") others.push(r);
     });
     var jobs=[];
     if(gbList.length) jobs.push(loadSinaScripts(gbList.join(",")));
     if(hfList.length) jobs.push(loadSinaScripts(hfList.join(",")));
     if(others.length) jobs.push(loadSinaScripts(others.map(function(r){ return (r.sina[0]==="gds"?"gds_":"rt_")+r.sina[1]; }).join(",")));
     return Promise.all(jobs).then(function(){
+      gbRows.forEach(function(r){ try{ parseGbExt(r.key); }catch(e){} });
       restRows.forEach(function(r){
-        if(!r.sina) return;
+        if(!r.sina||r.tk) return;
         try{
           if(r.sina[0]==="gb") parseGb(r.key);
           else if(r.sina[0]==="hf") parseHf(r.key);
@@ -622,7 +680,7 @@ function updateSessionLabel(){
   var mins=hh*60+mm, us;
   if(wd==="Sat"||(wd==="Sun"&&mins<21*60)||(wd==="Fri"&&mins>=20*60)) us="美股周末休市 · 显示上周五收盘";
   else if(mins>=20*60&&mins<21*60) us="美股维护暂停 · 21:00 ET 夜盘开盘";
-  else if(mins>=21*60||mins<4*60) us="美股夜盘时段（23/5）· 正盘收盘价不变，夜盘价单独看";
+  else if(mins>=21*60||mins<4*60) us="美股夜盘时段（23/5）· 大字为上次常规收盘，夜盘价见各行小字（新浪）";
   else if(mins<9*60+30) us="美股盘前时段";
   else if(mins<16*60) us="美股正盘时段";
   else us="美股盘后时段";
@@ -704,6 +762,7 @@ var CHAIN_SNAP={
 var CHAIN_STATE={};
 CHAIN_DEFS.forEach(function(d){ var s=CHAIN_SNAP[d.token]; if(s) CHAIN_STATE[d.token]={tp:s[0], sp:s[1], srcLabel:s[2]}; });
 function chainStockPrice(d){
+  var e=EXT[d.qk]; if(e&&isNum(e.price)) return e.price;
   var q=QUOTES[d.qk]; if(q&&isNum(q.price)) return q.price;
   var st=CHAIN_STATE[d.token]; return st?st.sp:null;
 }
