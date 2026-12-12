@@ -333,6 +333,8 @@ function fmtNum(x, dec){ if(!isNum(x)) return "—"; return x.toLocaleString("zh
 function fmtInt(x){ if(!isNum(x)) return "—"; return Math.round(x).toLocaleString("zh-CN"); }
 function fmtMoney(x){ if(!isNum(x)) return "—"; return "¥"+fmtInt(x); }
 function fmtSignedMoney(x){ if(!isNum(x)) return "—"; return (x>0?"+¥":x<0?"−¥":"¥")+fmtInt(Math.abs(x)); }
+function fmtMoney2(x){ if(!isNum(x)) return "—"; return "¥"+fmtNum(x,2); }
+function fmtSignedMoney2(x){ if(!isNum(x)) return "—"; return (x>0?"+¥":x<0?"−¥":"¥")+fmtNum(Math.abs(x),2); }
 function fmtPct(x, dec){ if(!isNum(x)) return "—"; return (x>0?"+":"")+x.toFixed(dec==null?2:dec)+"%"; }
 function clsPct(x){ if(!isNum(x)||x===0) return "flat"; return x>0?"up":"down"; }
 function bjNow(){ return new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Shanghai"})); }
@@ -1205,14 +1207,29 @@ function renderSnapshot(data){
     if(isNum(m.gc)&&!QUOTES["gc"]) setQuote("gc", m.gc, null, null);
   }
 
-  /* ---- 持仓总览 ---- */
-  var capGap = h&&data.strategy&&data.strategy.guardrails&&isNum(data.strategy.guardrails.fund_cap_gap) ? data.strategy.guardrails.fund_cap_gap : (isNum(h.total)? 2000000-h.total : null);
+  /* ---- 持仓总览：支付宝实盘截图为准，模型数退为对照并显示差额 ---- */
+  var ra = h.real_account || null;
+  var capGap = ra&&isNum(ra.fund_total) ? 2000000-ra.fund_total
+    : (h&&data.strategy&&data.strategy.guardrails&&isNum(data.strategy.guardrails.fund_cap_gap) ? data.strategy.guardrails.fund_cap_gap : (isNum(h.total)? 2000000-h.total : null));
   var lossPct = (isNum(h.total_loss)&&isNum(h.cost)&&h.cost) ? h.total_loss/h.cost*100 : null;
-  $("holdOverview").innerHTML =
-    ovCard("总资产（模型口径）", fmtMoney(h.total), isNum(h.total)?"占 200 万上限 "+(h.total/2000000*100).toFixed(1)+"%":"")+
-    ovCard("成本", fmtMoney(h.cost), "")+
-    ovCard("模型总亏", '<span class="'+(isNum(h.total_loss)?(h.total_loss<0?"down":"up"):"")+'">'+fmtSignedMoney(h.total_loss)+'</span>', isNum(lossPct)?fmtPct(lossPct)+"（模型口径，以支付宝实盘为准）":"")+
-    ovCard("距 200 万上限缺口", fmtMoney(capGap), "超上限部分卖出放余额宝");
+  function signedSpan(x, txt){ return '<span class="'+(isNum(x)?(x<0?"down":"up"):"")+'">'+txt+'</span>'; }
+  if(ra && isNum(ra.total_assets)){
+    $("holdOverview").className = "grid c3";
+    $("holdOverview").innerHTML =
+      ovCard("总资产（支付宝实盘）", fmtMoney2(ra.total_assets), "截图 "+(ra.screenshot_at||"")+" · 基金 + 余额宝")+
+      ovCard("基金（实盘）", fmtMoney2(ra.fund_total), "模型对照 "+fmtMoney2(ra.model_fund_total)+" · 差 "+fmtSignedMoney2(ra.fund_diff_vs_model)+"（实盘−模型）")+
+      ovCard("余额宝（实盘）", fmtMoney2(ra.yuebao), "截图 "+(ra.screenshot_at||""))+
+      ovCard("昨日收益（实盘）", signedSpan(ra.yesterday_pnl, fmtSignedMoney2(ra.yesterday_pnl)), "模型测算 "+fmtSignedMoney2(ra.model_daily_pnl_estimate)+" · 差 "+fmtSignedMoney2(ra.yesterday_diff_vs_model))+
+      ovCard("本年收益（实盘）", signedSpan(ra.year_pnl, fmtSignedMoney2(ra.year_pnl))+(isNum(ra.year_pnl_pct)?' <span style="font-size:15px">('+fmtPct(ra.year_pnl_pct)+')</span>':""), "模型本轮累计 "+fmtSignedMoney2(ra.model_cumulative_pnl)+" · 差 "+fmtSignedMoney2(ra.year_diff_vs_model_cumulative)+"（本年与本轮累计口径不同，仅对照）")+
+      ovCard("距 200 万上限缺口", fmtMoney2(capGap), "按实盘基金 "+fmtMoney2(ra.fund_total)+"（占上限 "+(ra.fund_total/2000000*100).toFixed(1)+"%）· 超上限部分卖出放余额宝");
+  } else {
+    $("holdOverview").className = "grid c4";
+    $("holdOverview").innerHTML =
+      ovCard("总资产（模型口径）", fmtMoney(h.total), isNum(h.total)?"占 200 万上限 "+(h.total/2000000*100).toFixed(1)+"%":"")+
+      ovCard("成本", fmtMoney(h.cost), "")+
+      ovCard("模型总亏", signedSpan(h.total_loss, fmtSignedMoney(h.total_loss)), isNum(lossPct)?fmtPct(lossPct)+"（模型口径，以支付宝实盘为准）":"")+
+      ovCard("距 200 万上限缺口", fmtMoney(capGap), "超上限部分卖出放余额宝");
+  }
   function ovCard(t,v,s){ return '<div class="card"><h3>'+t+'</h3><div class="big">'+v+'</div>'+(s?'<div class="note">'+esc(s)+'</div>':"")+'</div>'; }
 
   /* ---- 穿透 ---- */
@@ -1251,7 +1268,8 @@ function renderSnapshot(data){
     return d+"："+v.n+" 只 / "+fmtMoney(v.amt)+(isNum(h.total)&&h.total?"（"+(v.amt/h.total*100).toFixed(1)+"%）":"");
   }).join("；");
   $("dailyPnl").innerHTML =
-    '<div class="kv"><span class="k">今日测算（模型值）</span><b class="num '+(isNum(h.daily_pnl_estimate)?clsPct(h.daily_pnl_estimate):"")+'">'+fmtSignedMoney(h.daily_pnl_estimate)+'</b></div>'+
+    (ra&&isNum(ra.yesterday_pnl) ? '<div class="kv"><span class="k">昨日收益（支付宝实盘 · 截图 '+esc(ra.screenshot_at||"")+'）</span><b class="num '+clsPct(ra.yesterday_pnl)+'">'+fmtSignedMoney2(ra.yesterday_pnl)+'</b></div>' : "")+
+    '<div class="kv"><span class="k">今日测算（模型值'+(ra&&isNum(ra.yesterday_diff_vs_model)?' · 与实盘差 '+fmtSignedMoney2(ra.yesterday_diff_vs_model):"")+'）</span><b class="num '+(isNum(h.daily_pnl_estimate)?clsPct(h.daily_pnl_estimate):"")+'">'+fmtSignedMoney(h.daily_pnl_estimate)+'</b></div>'+
     '<div class="kv"><span class="k">日盈亏覆盖率（最新净值日 '+(latestNav||"待核实")+'）</span><span class="num">'+(coverage!=null?coverage.toFixed(1)+"%（"+coveredN+"/"+fundsArr.length+" 只，"+fmtMoney(coveredAmt)+"）":"待核实")+'</span></div>'+
     '<div class="note" style="margin-top:6px">净值日期分布（混合净值日）：'+esc(distTxt||"待核实")+'。未覆盖部分（净值未更新/缺失）不计入当日测算，覆盖率低时测算值只代表已更新部分。</div>'+
     '<div class="note">'+esc(h.daily_pnl_note||"口径：份额 ×（最新净值 − 前一净值），净值来自东方财富；此为模型测算值，未经当日支付宝截图核对时不等于实盘数。")+'</div>'+
@@ -1399,13 +1417,19 @@ cards.push(guardCard("硬暂停（QQQ 收盘 <595 或 总亏 ≥¥450,000，只�
 '<div class="kv"><span class="k">条件一 QQQ 线 / 现值</span><span class="num">595 / '+(isNum(g.qqq_close)?fmtNum(g.qqq_close):"待核实")+' → '+condText(hsQ)+'</span></div>'+
 '<div class="kv"><span class="k">条件二 总亏线 / 当前总亏</span><span class="num">¥450,000 / '+(lossAmt!=null?fmtMoney(lossAmt)+"（距线 "+fmtMoney(450000-lossAmt)+"）":"待核实")+' → '+condText(hsL)+'</span></div>',
 hardState));
- /* 基金上限 */
+ /* 基金上限：有实盘锚时按实盘基金口径，模型作对照 */
+  var raCap=(SNAP&&SNAP.holdings&&SNAP.holdings.real_account)||null;
+  var capGapReal=(raCap&&isNum(raCap.fund_total))?2000000-raCap.fund_total:null;
   var capState="na";
-  if(isNum(g.fund_cap_gap)) capState = g.fund_cap_gap<=0 ? "hit" : (g.fund_cap_gap<100000 ? "near" : "safe");
+  var capGapShow=isNum(capGapReal)?capGapReal:g.fund_cap_gap;
+  if(isNum(capGapShow)) capState = capGapShow<=0 ? "hit" : (capGapShow<100000 ? "near" : "safe");
   cards.push(guardCard("基金上限 ¥2,000,000",
-    '<div class="kv"><span class="k">当前总资产</span><span class="num">'+(SNAP&&SNAP.holdings?fmtMoney(SNAP.holdings.total):"—")+'</span></div>'+
-    '<div class="kv"><span class="k">距上限缺口</span><span class="num">'+(isNum(g.fund_cap_gap)?fmtMoney(g.fund_cap_gap):"—")+'</span></div>'+
-    '<div class="note" style="margin-top:4px">超出部分卖出放余额宝，数字每天按净值重算。</div>',
+    (raCap&&isNum(raCap.total_assets)
+      ? '<div class="kv"><span class="k">总资产（支付宝实盘 · 截图 '+esc(raCap.screenshot_at||"")+'）</span><span class="num">'+fmtMoney2(raCap.total_assets)+'</span></div>'+
+        '<div class="kv"><span class="k">基金（实盘）/ 模型对照</span><span class="num">'+fmtMoney2(raCap.fund_total)+' / '+fmtMoney2(raCap.model_fund_total)+'（差 '+fmtSignedMoney2(raCap.fund_diff_vs_model)+'）</span></div>'
+      : '<div class="kv"><span class="k">当前总资产（模型）</span><span class="num">'+(SNAP&&SNAP.holdings?fmtMoney(SNAP.holdings.total):"—")+'</span></div>')+
+    '<div class="kv"><span class="k">距上限缺口'+(isNum(capGapReal)?"（实盘基金口径）":"")+'</span><span class="num">'+(isNum(capGapShow)?fmtMoney2(capGapShow):"—")+'</span></div>'+
+    '<div class="note" style="margin-top:4px">超出部分卖出放余额宝；实盘以支付宝截图为准，模型数每天按净值重算作对照。</div>',
     capState));
   /* 日/周上限 */
   cards.push(guardCard("日 / 周上限",
