@@ -141,7 +141,8 @@ footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-si
     <div class="quote-meta">
       <span>行情抓取最后成功：<b class="num" id="quoteTime">—</b></span>
       <span id="quoteStatus" role="status">实时拉取中…</span>
-      <span>行情源：服务端中继（新浪/Naver/台证所为主，Yahoo 备用）· 每行标注来源与数据时间</span>
+      <span id="quoteHealth" role="status">标的状态：待核实</span>
+      <span>行情源：服务端中继（新浪/Naver/台证所为主，Yahoo 备用）· 每行标注来源、源报价时间与页面抓取时间（两者不同）· 延迟判定统一 5 分钟</span>
       <span>红涨绿跌（恐惧贪婪除外）</span>
       <span id="mktSession">—</span>
     </div>
@@ -220,7 +221,7 @@ footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-si
         <thead><tr><th>ETF / 对应持仓</th><th>价格</th><th>涨跌幅</th><th>当日成交额</th><th>最新 5 分钟量比</th><th>今日放量</th></tr></thead>
         <tbody id="tb-etf"></tbody>
       </table></div>
-      <div class="note" id="etfNote" style="margin-top:6px">价格、成交额、量比走服务端中继，量比 ≥2 倍判「放量」；今日放量段与异动定性走东方财富 5 分钟 K 线分析。</div>
+      <div class="note" id="etfNote" style="margin-top:6px">价格、成交额、量比走服务端中继；异动只报事实（放量倍数、段成交量、段涨跌），不贴意图标签。5 分钟 K 线只用已完成段；量比历史样本 &lt;3 不判定、3–4 为低置信。指数缺失显示 unavailable，不以 ETF 替代指数。恒生科技交易至 16:00，与 A 股 15:00 收盘分开。</div>
       <div class="note" id="ashareErr" style="color:var(--up);font-weight:700"></div>
       <div id="triggerLines" style="margin-top:10px"></div>
     </div>
@@ -282,7 +283,7 @@ footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-si
       <div class="note" id="fundsNote"></div>
     </div>
 
-    <h2 class="sec-title">每日定投 · 31 只计划</h2>
+    <h2 class="sec-title">每日定投 · 30 只计划 · ¥2,670/天</h2>
     <div class="card">
       <div id="dcaSummary"></div>
       <div class="table-scroll"><table>
@@ -425,31 +426,94 @@ $("tb-fut").innerHTML    = REG.fut.map(function(r){return rowHTML(r,3);}).join("
 $("tb-asia").innerHTML   = REG.asia.map(function(r){return rowHTML(r,3);}).join("");
 
 var SRC_LABEL={sina:"新浪",yahoo:"Yahoo",naver:"Naver",twse:"台证所",fallback:"内置快照"};
+function parseSrcTime(t){
+  if(!t) return null;
+  var str=String(t).trim();
+  var d;
+  if(/Z$|[+-]\d{2}:?\d{2}$/.test(str)) d=new Date(str);
+  else d=new Date(str.replace(" ","T")+"+08:00");
+  return isNaN(d)?null:d;
+}
+function bjParts(){
+  var n=bjNow();
+  return {day:n.getDay(), mins:n.getHours()*60+n.getMinutes()};
+}
+function isRowTrading(row){
+  /* 是否处于该标的交易时段（用于区分休市与数据失效）；节假日无法从前端得知，按工作日时段近似 */
+  var b=bjParts();
+  if(!row) return false;
+  if(row.group==="asia"){
+    if(b.day<1||b.day>5) return false;
+    if(row.key==="n225"||row.key==="ks11") return b.mins>=8*60&&b.mins<=14*60+35;
+    if(row.key==="twii") return b.mins>=9*60&&b.mins<=13*60+35;
+    return b.mins>=9*60+30&&b.mins<=16*60+5; /* 恒生/恒生科技至 16:00 */
+  }
+  if(row.group==="fut"||row.group==="gold"){
+    if(b.day===0) return false;
+    if(b.day===6) return b.mins<5*60+5;
+    if(b.day===1) return b.mins>=6*60;
+    return true;
+  }
+  var st=usSessionState();
+  return st==="regular"||st==="pre"||st==="post"||st==="overnight";
+}
+function quoteHealthOf(key){
+  var row=ALLROWS.filter(function(r){return r.key===key;})[0];
+  var q=QUOTES[key];
+  if(!q||!isNum(q.price)) return "bad";
+  if(q.fallback) return "bad";
+  var d=parseSrcTime(q.srcTime);
+  if(!d) return "bad"; /* 无源报价时间：待核实，计入失效，不冒充正常 */
+  var ageMin=(Date.now()-d.getTime())/60000;
+  if(!isRowTrading(row)) return ageMin>4*24*60?"bad":"closed";
+  if(ageMin>720) return "bad";
+  if(ageMin>5) return "delay";
+  return "ok";
+}
+function updateQuoteHealth(){
+  var el=$("quoteHealth"); if(!el) return;
+  var c={ok:0,delay:0,bad:0,closed:0};
+  ALLROWS.forEach(function(r){ c[quoteHealthOf(r.key)]++; });
+  el.innerHTML='标的状态（共 '+ALLROWS.length+'）：<b style="color:var(--down)">正常 '+c.ok+'</b> · '+
+    '<b style="color:var(--amber)">延迟 '+c.delay+'</b> · '+
+    '<b style="color:var(--up)">失效/待核实 '+c.bad+'</b> · 休市 '+c.closed+
+    '（单标的成功不代表整体正常）';
+}
 function setQuote(key, price, pct, chg, meta){
   if(!isNum(price)) return;
   quoteSetCount++;
-  var old = QUOTES[key];
-  QUOTES[key] = {price:price, pct:isNum(pct)?pct:(old?old.pct:null), chg:isNum(chg)?chg:(old?old.chg:null), ts:Date.now(),
-    src:meta&&meta.src?meta.src:(old?old.src:null), srcTime:meta&&meta.srcTime?meta.srcTime:(old?old.srcTime:null),
+  /* 不继承旧涨跌幅/旧源时间：新价没有对应涨跌幅就显示 —，绝不拿旧涨跌幅配新价 */
+  QUOTES[key] = {price:price, pct:isNum(pct)?pct:null, chg:isNum(chg)?chg:null, ts:Date.now(),
+    src:meta&&meta.src?meta.src:null, srcTime:meta&&meta.srcTime?meta.srcTime:null,
     fallback:!!(meta&&meta.fallback)};
   var sEl=$("s-"+key);
   if(sEl){
-    if(QUOTES[key].fallback){ sEl.innerHTML='<span style="color:var(--up);font-weight:700">内置快照 12-03，待实时覆盖</span>'; }
-    else if(QUOTES[key].src){
+    var row0=ALLROWS.filter(function(r){return r.key===key;})[0];
+    var fetchT=fmtBJTime(new Date(QUOTES[key].ts));
+    if(QUOTES[key].fallback){
+      sEl.innerHTML='<span style="color:var(--up);font-weight:700">内置快照（失效/待实时覆盖）</span> · 快照时间 '+esc(fmtBJTime(new Date(FALLBACK_AT)));
+    } else if(QUOTES[key].src){
       var t=QUOTES[key].srcTime||"";
-      var ageMin=null;
-      if(t){ var d=new Date(t.replace(" ","T")+"+08:00"); if(!isNaN(d)) ageMin=(Date.now()-d.getTime())/60000; }
-      var row0=ALLROWS.filter(function(r){return r.key===key;})[0];
-      var liveGroup=row0&&(row0.group==="asia"||row0.group==="fut"||row0.group==="gold");
-      var badge=(liveGroup&&ageMin!=null&&ageMin>5&&ageMin<720)?' <span style="color:var(--up);font-weight:700">延迟约'+Math.round(ageMin)+'分钟</span>':"";
-      sEl.innerHTML=esc(SRC_LABEL[QUOTES[key].src]||QUOTES[key].src)+(t?" · "+esc(t.slice(5)):"")+badge;
-    } else sEl.innerHTML="";
+      var d=parseSrcTime(t);
+      var ageMin=d?(Date.now()-d.getTime())/60000:null;
+      var badge="";
+      if(ageMin==null) badge=' <span style="color:var(--up);font-weight:700">源报价时间待核实</span>';
+      else if(!isRowTrading(row0)) badge=ageMin>4*24*60?' <span style="color:var(--up);font-weight:700">数据异常：源报价已 '+Math.round(ageMin/60)+' 小时未更新</span>':' <span>休市 · 上次收盘</span>';
+      else if(ageMin>720) badge=' <span style="color:var(--up);font-weight:700">数据异常/失效：延迟约 '+Math.round(ageMin)+' 分钟（&gt;720）</span>';
+      else if(ageMin>5) badge=' <span style="color:var(--up);font-weight:700">延迟约 '+Math.round(ageMin)+' 分钟</span>';
+      sEl.innerHTML=esc(SRC_LABEL[QUOTES[key].src]||QUOTES[key].src)+
+        (t?' · 源报价 '+esc(String(t).slice(5,16)):' · 源报价时间 —')+
+        ' · 抓取 '+esc(fetchT.slice(6))+badge;
+    } else {
+      sEl.innerHTML='<span style="color:var(--up);font-weight:700">来源/源报价时间待核实</span> · 抓取 '+esc(fetchT.slice(6));
+    }
   }
   var pEl=$("p-"+key), pcEl=$("pc-"+key), cEl=$("c-"+key);
   var row = ALLROWS.filter(function(r){return r.key===key;})[0];
-  if(pEl) pEl.textContent = fmtNum(price, row&&row.dec!=null?row.dec:(price>=1000?2:2)) + (row&&row.suffix?row.suffix:"");
+  if(pEl) pEl.textContent = fmtNum(price, row&&row.dec!=null?row.dec:2) + (row&&row.suffix?row.suffix:"");
   if(cEl) cEl.innerHTML = isNum(QUOTES[key].chg) ? '<span class="'+clsPct(QUOTES[key].chg)+'">'+(QUOTES[key].chg>0?"+":"")+fmtNum(QUOTES[key].chg)+'</span>' : "—";
   if(pcEl) pcEl.innerHTML = pill(QUOTES[key].pct);
+  updateQuoteHealth();
 }
 
 /* ---- 新浪：script 标签加载 ---- */
@@ -477,8 +541,9 @@ function parseGb(key){
 }
 /* ---- 延长时段价（夜盘/盘前/盘后）：新浪 gb_ 字段 f[21]=延长价 f[22]=相对正盘收盘涨跌% f[23]=涨跌额
    f[24]=延长报价时间（美东，如 "Dec 06 09:17PM EST"）f[25]=正盘收盘时间 f[37]=延长报价 epoch 秒（f[36] 为延长时段成交量）。
-   Yahoo 无夜盘数据（2026-12-07 实测），延长价经中转服务端抓新浪（浏览器直连会被新浪 Referer 校验拒绝）；校验：报价年龄 <12 小时、
-   时段标签与当前美东时段一致、新浪正盘价与页面正盘价差 ≤2%，任一不过就不显示，绝不拿旧价冒充。 ---- */
+   Yahoo 无夜盘数据（2026-12-07 实测），延长价经中转服务端抓新浪（浏览器直连会被新浪 Referer 校验拒绝）；校验：报价年龄 ≤30 分钟
+   （不再允许 12 小时旧价）、时段标签与当前美东时段一致、交叉验证先保存独立参考价（中继正盘价）再与新浪正盘价比较（差 ≤2%），
+   无独立参考价或任一校验不过就不显示价格、只标注待核实/已过期，绝不拿旧价冒充，涨跌幅不继承旧值。 ---- */
 var EXT={}; /* key -> {price,pct,chg,label,timeET,regDate,epoch} */
 function etNowParts(){
   var parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(new Date());
@@ -496,25 +561,32 @@ function usSessionState(){
   return "post";
 }
 var EXT_LABEL={overnight:"夜盘",pre:"盘前",post:"盘后"};
+var EXT_STATE={}; /* key -> {status:"ok"|"expired"|"unverified", ageMin} */
 function parseGbExt(key,q){
   var row=ALLROWS.filter(function(r){return r.key===key;})[0];
   if(!row||!row.tk||!q) return false;
-  /* 正盘价以新浪为准刷新（中继未覆盖的 big9 此前只能显示快照旧值） */
-  if(isNum(q.regPrice)) setQuote(key, q.regPrice, q.regPct, q.regChg);
+  /* 交叉验证：先存独立参考价（中继/其他源已写入的正盘价），再刷新正盘价，最后比较——
+     绝不能先用新浪正盘价覆盖页面价、再拿它跟自己比 */
+  var refQ=QUOTES[key];
+  var refPrice=(refQ&&isNum(refQ.price)&&!refQ.fallback)?refQ.price:null;
+  if(isNum(q.regPrice)) setQuote(key, q.regPrice, q.regPct, q.regChg, {src:"sina", srcTime:q.regSrcTime||null});
   var state=usSessionState();
-  if(!EXT_LABEL[state]){ delete EXT[key]; renderExt(key); return false; }
+  if(!EXT_LABEL[state]){ delete EXT[key]; delete EXT_STATE[key]; renderExt(key); return false; }
   var m=/^(\w{3}) (\d{2}) (\d{2}):(\d{2})(AM|PM)/.exec(q.extTimeET||"");
   var rm=/^(\w{3}) (\d{2}) /.exec(q.regTimeET||"");
-  if(!isNum(q.extPrice)||q.extPrice<=0||!m) { delete EXT[key]; renderExt(key); return false; }
+  if(!isNum(q.extPrice)||q.extPrice<=0||!m) { delete EXT[key]; EXT_STATE[key]={status:"unverified"}; renderExt(key); return false; }
   var hh=(+m[3])%12+(m[5]==="PM"?12:0), emins=hh*60+(+m[4]);
   var label=(emins>=21*60||emins<4*60)?"overnight":(emins<9*60+30?"pre":(emins>=16*60&&emins<20*60?"post":null));
   var age=isNum(q.extEpoch)?Date.now()/1000-q.extEpoch:null;
-  var cur=QUOTES[key];
-  var crossOk=!cur||!isNum(q.regPrice)||Math.abs(q.regPrice-cur.price)/cur.price<=0.02;
-  if(label!==state||age==null||age<-300||age>12*3600||!crossOk){ delete EXT[key]; renderExt(key); return false; }
+  var crossOk=(refPrice!=null&&isNum(q.regPrice)&&q.regPrice>0&&Math.abs(q.regPrice-refPrice)/refPrice<=0.02);
+  if(age!=null&&age>30*60){ delete EXT[key]; EXT_STATE[key]={status:"expired",ageMin:Math.round(age/60)}; renderExt(key); return false; }
+  if(label!==state||age==null||age<-300||!crossOk){ delete EXT[key]; EXT_STATE[key]={status:"unverified"}; renderExt(key); return false; }
   var MON={Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
-  EXT[key]={price:q.extPrice,pct:isNum(q.extPct)?q.extPct:null,chg:isNum(q.extChg)?q.extChg:null,label:EXT_LABEL[state],
+  /* 涨跌幅只用本条延长报价自带值；缺失时按延长价 vs 正盘参考价现算，绝不继承上一轮旧涨跌幅 */
+  var extPct=isNum(q.extPct)?q.extPct:(isNum(q.regPrice)&&q.regPrice>0?(q.extPrice-q.regPrice)/q.regPrice*100:null);
+  EXT[key]={price:q.extPrice,pct:extPct,chg:isNum(q.extChg)?q.extChg:null,label:EXT_LABEL[state],
     timeET:(hh<10?"0":"")+hh+":"+m[4], regDate:rm?(MON[rm[1]]+"/"+(+rm[2])):"", epoch:q.extEpoch};
+  EXT_STATE[key]={status:"ok",ageMin:Math.max(0,Math.round(age/60))};
   renderExt(key); return true;
 }
 var NIGHT_API="https://tuipin-push-sync.netlify.app/api/meigu/night";
@@ -528,11 +600,16 @@ function fetchNightQuotes(gbRows){
 }
 function renderExt(key){
   var el=$("x-"+key); if(!el) return;
-  var e=EXT[key];
-  if(!e){ el.innerHTML=""; return; }
+  var e=EXT[key], st=EXT_STATE[key];
+  if(!e){
+    if(st&&st.status==="expired") el.innerHTML='<span style="color:var(--up);font-weight:700">延长时段价已过期（约 '+st.ageMin+' 分钟前），不显示</span>';
+    else if(st&&st.status==="unverified") el.innerHTML='<span style="color:var(--amber);font-weight:700">延长时段价待核实（交叉验证未通过），不显示</span>';
+    else el.innerHTML="";
+    return;
+  }
   var c=isNum(e.pct)?clsPct(e.pct):"flat";
   el.innerHTML=(e.regDate?"上次常规收盘 "+e.regDate+"<br>":"")+
-    e.label+' <b class="'+c+'">'+fmtNum(e.price)+(isNum(e.pct)?" "+fmtPct(e.pct):"")+'</b> · '+e.timeET+' ET';
+    e.label+' <b class="'+c+'">'+fmtNum(e.price)+(isNum(e.pct)?" "+fmtPct(e.pct):" 涨跌幅—")+'</b> · 源报价 '+e.timeET+' ET';
 }
 function parseHf(key){
   var row=ALLROWS.filter(function(r){return r.key===key;})[0];
@@ -593,7 +670,7 @@ function paintQuoteStatus(){
   var tEl=$("quoteTime"), sEl=$("quoteStatus"); if(!tEl) return;
   if(quoteOkAt){
     tEl.textContent=fmtBJTime(quoteOkAt)+"（北京时间）";
-    if(sEl) sEl.innerHTML = quoteFailAt ? '<span style="color:var(--up);font-weight:700">最近一次刷新失败 '+fmtBJTime(quoteFailAt)+(quoteErr?'（中继错误：'+esc(quoteErr)+'）':"")+'，当前显示最后成功数据</span>' : "";
+    if(sEl) sEl.innerHTML = quoteFailAt ? '<span style="color:var(--up);font-weight:700">最近一次刷新失败 '+fmtBJTime(quoteFailAt)+(quoteErr?'（中继错误：'+esc(quoteErr)+'）':"")+'，当前显示最后成功数据</span>' : '抓取成功不等于全部标的正常，整体状态见右侧计数';
   } else {
     tEl.textContent="—";
     if(sEl) sEl.innerHTML = quoteFailAt
@@ -613,7 +690,7 @@ function futSrcLabel(q, code, name){
   if(!q||!isNum(q.price)) return name+"：暂无数据";
   var src = q.src==="yahoo" ? ("Yahoo "+(code==="nq"?"NQ=F":"ES=F")) : ("新浪 hf_"+code.toUpperCase());
   var t = q.srcTime || "—";
-  return name+"："+src+" · CME E-mini "+(code==="nq"?"纳指100":"标普500")+"期货主力连续，具体合约未确认 · 源报价 "+t+"（北京时间）";
+  return name+"："+src+" · CME E-mini "+(code==="nq"?"纳指100":"标普500")+"期货主力连续，具体合约未确认 · 源报价时间 "+t+"（北京时间，区别于页面抓取时间）";
 }
 function renderFutNote(quotes){
   var el=$("futNote"); if(!el||!quotes) return;
@@ -803,9 +880,10 @@ function renderChain(){
     '<td class="num" style="color:var(--ink2)">'+(isNum(dev)?fmtPct(dev):"—")+'</td></tr>';
   }).join("");
   var meta=$("chainMeta");
-  if(meta) meta.textContent="共 "+CHAIN_DEFS.length+" 只，覆盖九大科技股与全部核心持仓；内置快照 "+CHAIN_SNAP_AT+"，实时刷新中（Gate / CoinGecko）。";
+  if(meta) meta.textContent="共 "+CHAIN_DEFS.length+" 只，覆盖九大科技股与全部核心持仓；内置快照 "+CHAIN_SNAP_AT+"；页面抓取时间 "+(CHAIN_FETCHED_AT?fmtBJTime(CHAIN_FETCHED_AT)+"（北京时间）":"—")+"，交易所成交时间源未回传、不以抓取时间冒充（Gate / CoinGecko）。";
 }
 var chainBusy=false;
+var CHAIN_FETCHED_AT=null;
 function fetchChainTokens(){
   if(chainBusy) return; chainBusy=true;
   var gateJob=fetchJSON("https://api.gateio.ws/api/v4/spot/tickers", 12000).then(function(arr){
@@ -829,7 +907,7 @@ function fetchChainTokens(){
       }
     });
   }).catch(function(){});
-  Promise.all([gateJob,cgJob]).then(function(){ renderChain(); chainBusy=false; }, function(){ chainBusy=false; });
+  Promise.all([gateJob,cgJob]).then(function(){ CHAIN_FETCHED_AT=new Date(); renderChain(); chainBusy=false; }, function(){ chainBusy=false; });
 }
 
 /* ================= A股盘中 ================= */
@@ -872,38 +950,65 @@ function analyzeKlines(bars){
   bars.forEach(function(b){ var d=b.t.slice(0,10), hm=b.t.slice(11,16); (days[d]=days[d]||{})[hm]=b; });
   var dayKeys=Object.keys(days).sort(); var today=dayKeys[dayKeys.length-1];
   var prevDays=dayKeys.slice(0,-1).slice(-5);
-  var slots=Object.keys(days[today]).sort();
-  /* 最新已完成段：最后一根通常为正在形成的段，取倒数第二根为已完成；若最后一根时间已过 5 分钟则用最后一根 */
-  var completed = slots.length>=2 ? slots[slots.length-2] : slots[slots.length-1];
-  function ratio(hm){
-    var cur=days[today][hm]; if(!cur) return null;
+  var allSlots=Object.keys(days[today]).sort();
+  /* 只用已完成段：东财 5 分钟 K 线时间为段结束时间；当日段结束时间晚于当前北京时间的为未完成段，一律排除 */
+  var n=bjNow();
+  var bjToday=n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0")+"-"+String(n.getDate()).padStart(2,"0");
+  var nowHM=String(n.getHours()).padStart(2,"0")+":"+String(n.getMinutes()).padStart(2,"0");
+  var slots=(today===bjToday)?allSlots.filter(function(hm){ return hm<=nowHM; }):allSlots;
+  if(!slots.length) return {date:today, latestTime:null, latestRatio:null, latestSamples:0, anoms:[], maxRatio:0, noCompleted:true};
+  var completed=slots[slots.length-1];
+  function ratioInfo(hm){
+    var cur=days[today][hm]; if(!cur) return {ratio:null,samples:0};
     var vals=prevDays.map(function(d){ return days[d][hm]?days[d][hm].vol:null; }).filter(function(v){return isNum(v)&&v>0;});
-    if(!vals.length) return null;
+    /* 样本 <3 不判定；3-4 低置信；>=5 正常置信 */
+    if(vals.length<3) return {ratio:null,samples:vals.length};
     var avg=vals.reduce(function(a,b){return a+b;},0)/vals.length;
-    return avg>0?cur.vol/avg:null;
+    return {ratio:avg>0?cur.vol/avg:null, samples:vals.length, lowConf:vals.length<=4};
   }
-  var latestRatio=ratio(completed);
+  var latest=ratioInfo(completed);
   var anoms=[];
   slots.forEach(function(hm){
-    var r=ratio(hm); if(r==null||r<2) return;
+    var ri=ratioInfo(hm); if(ri.ratio==null||ri.ratio<2) return;
     var b=days[today][hm];
     var segPct=b.o!==0?(b.c-b.o)/b.o*100:null;
-    var kind;
-    if(isNum(segPct)&&segPct<=-0.15) kind="偏向获利了结";
-    else if(SSE_STATE&&isNum(SSE_STATE.pct)&&SSE_STATE.pct<0) kind="疑似护盘";
-    else kind="偏向抄底";
-    anoms.push({time:hm, ratio:r, amt:b.amt, pct:segPct, kind:kind});
+    /* 只报事实：放量倍数、段成交量/额、段涨跌、样本数；不贴任何意图标签 */
+    anoms.push({time:hm, ratio:ri.ratio, amt:b.amt, vol:b.vol, pct:segPct, samples:ri.samples, lowConf:!!ri.lowConf});
   });
   var maxR=anoms.reduce(function(m,a){return Math.max(m,a.ratio);},0);
-  return {date:today, latestTime:completed, latestRatio:latestRatio, anoms:anoms, maxRatio:maxR};
+  return {date:today, latestTime:completed, latestRatio:latest.ratio, latestSamples:latest.samples,
+    latestLowConf:!!latest.lowConf, anoms:anoms, maxRatio:maxR};
 }
 
 var ASHARE_API="https://tuipin-push-sync.netlify.app/api/meigu/ashare";
 var ashareBusy=false;
+var ASHARE_FETCHED_AT=null; /* 中继抓取时间，与指数源报价时间分开标注 */
 function inAShareSession(){
   var n=bjNow(), day=n.getDay(); if(day<1||day>5) return false;
   var m=n.getHours()*60+n.getMinutes();
   return (m>=9*60+25&&m<=11*60+32)||(m>=12*60+55&&m<=15*60+5);
+}
+function inHKSession(){
+  /* 恒生科技独立时段：港股交易至 16:00，不随 A 股 15:00 收盘停止刷新 */
+  var n=bjNow(), day=n.getDay(); if(day<1||day>5) return false;
+  var m=n.getHours()*60+n.getMinutes();
+  return (m>=9*60+25&&m<=12*60+2)||(m>=12*60+55&&m<=16*60+5);
+}
+var SSE_OBS={}; /* 14:50 / 14:57 核查时点记录的上证价（页面在该时点打开且拿到指数才有） */
+function recordCheckpointObs(){
+  if(!SSE_STATE||!isNum(SSE_STATE.price)) return;
+  var n=bjNow(), m=n.getHours()*60+n.getMinutes();
+  if(m>=14*60+50&&m<14*60+57&&SSE_OBS.t1450==null) SSE_OBS.t1450=SSE_STATE.price;
+  if(m>=14*60+57&&m<=15*60&&SSE_OBS.t1457==null) SSE_OBS.t1457=SSE_STATE.price;
+}
+function checkpointText(){
+  var n=bjNow(), day=n.getDay(), m=n.getHours()*60+n.getMinutes();
+  function obs(v){ return v==null?"未记录（待核实）":fmtNum(v,2); }
+  if(day<1||day>5) return "非交易日，14:50 / 14:57 核查不适用";
+  if(m<14*60+50) return "14:50 首次核查待到时 · 14:57 二次核查待到时（站稳须两次均 ≥3700）";
+  if(m<14*60+57) return "14:50 核查："+obs(SSE_OBS.t1450)+" · 14:57 二次核查待到时";
+  return "14:50 核查："+obs(SSE_OBS.t1450)+" · 14:57 核查："+obs(SSE_OBS.t1457)+
+    ((SSE_OBS.t1450!=null&&SSE_OBS.t1457!=null)?(SSE_OBS.t1450>=3700&&SSE_OBS.t1457>=3700?" · 两次均站上 3700":" · 未两次站稳"):" · 记录不全，站稳待核实");
 }
 function refreshAShare(){
   if(ashareBusy) return; ashareBusy=true;
@@ -918,10 +1023,15 @@ function refreshAShare(){
       var aEl=$("etfa-"+t.code); if(aEl) aEl.textContent=fmtAmount(t.turnover);
       var cell=$("etfvr-"+t.code), row=$("etf-"+t.code);
       if(cell){
-        if(isNum(t.volume_ratio)){
+        var samples=isNum(t.volume_ratio_samples)?t.volume_ratio_samples:(isNum(t.samples)?t.samples:null);
+        if(isNum(t.volume_ratio)&&samples!=null&&samples<3){
+          cell.innerHTML='<span class="note">量比不判定（历史样本 '+samples+' &lt;3）</span>';
+          if(row) row.classList.remove("anom");
+        } else if(isNum(t.volume_ratio)){
           var r=t.volume_ratio;
-          if(r>=2){ cell.innerHTML='<span class="num" style="font-weight:700;color:var(--up)">'+r.toFixed(2)+'×</span> <span class="tag hot">放量</span>'; }
-          else { cell.innerHTML='<span class="num">'+r.toFixed(2)+'×</span> <span class="tag calm">无异动</span>'; }
+          var conf=(samples!=null&&samples<=4)?' <span class="tag calm">低置信（样本 '+samples+'）</span>':(samples==null?' <span class="note">样本数未回传</span>':"");
+          if(r>=2){ cell.innerHTML='<span class="num" style="font-weight:700;color:var(--up)">'+r.toFixed(2)+'×</span> <span class="tag hot">放量</span>'+conf; }
+          else { cell.innerHTML='<span class="num">'+r.toFixed(2)+'×</span> <span class="tag calm">无异动</span>'+conf; }
           if(row) row.classList.toggle("anom", r>=2);
         } else {
           /* 量比本次未取到时保留已有数值（快照兜底/上次成功值），不刷成暂不可用 */
@@ -931,10 +1041,15 @@ function refreshAShare(){
       }
     });
     if(j.indices){
-      if(j.indices.sse&&isNum(j.indices.sse.price)) SSE_STATE={price:j.indices.sse.price, pct:j.indices.sse.chg_pct};
-      if(j.indices.star50&&isNum(j.indices.star50.price)) STAR_STATE={price:j.indices.star50.price, pct:j.indices.star50.chg_pct};
-    }
+      if(j.indices.sse&&isNum(j.indices.sse.price)) SSE_STATE={price:j.indices.sse.price, pct:j.indices.sse.chg_pct, srcTime:j.indices.sse.srcTime||null};
+      else SSE_STATE=null; /* 指数缺失就是 unavailable，不保留旧值、不以 ETF 替代 */
+      if(j.indices.star50&&isNum(j.indices.star50.price)) STAR_STATE={price:j.indices.star50.price, pct:j.indices.star50.chg_pct, srcTime:j.indices.star50.srcTime||null};
+      else STAR_STATE=null;
+    } else { SSE_STATE=null; STAR_STATE=null; }
+    ASHARE_FETCHED_AT=j.fetchedAt||null;
+    recordCheckpointObs();
     renderTriggerLines();
+    if(typeof renderSellLines==="function"&&SNAP) renderSellLines();
     /* 5 分钟 K 线异动分析保留为 best-effort：失败不影响上面已渲染的价格/量比 */
     var jobs=ETFS.map(function(e){ return emKline(e.secid).then(function(bars){ return {e:e, res:analyzeKlines(bars)}; }); });
     return Promise.all(jobs);
@@ -956,23 +1071,31 @@ function refreshAShare(){
 }
 function renderTriggerLines(){
   var html="";
-  if(SSE_STATE&&isNum(SSE_STATE.price)){
+  var sseOk=SSE_STATE&&isNum(SSE_STATE.price);
+  var starOk=STAR_STATE&&isNum(STAR_STATE.pct);
+  if(sseOk){
     var diff=3700-SSE_STATE.price;
-    var sseTxt = diff>0 ? "上证现价 "+fmtNum(SSE_STATE.price,2)+"，离 3700 还差 "+fmtNum(diff,2)+" 点" : "上证现价 "+fmtNum(SSE_STATE.price,2)+"，已站上 3700";
-    var qdii = (SSE_STATE.price>=3700 && isNum(SSE_STATE.pct) && SSE_STATE.pct>0);
-    html+='<div class="kv"><span class="k">QDII 卖出线（上证 ≥3700 站住 且 当日上涨）</span><span>'+sseTxt+'，上证今日 '+fmtPct(SSE_STATE.pct)+' → <b>'+(qdii?"条件已满足（14:50 终核）":"未触发")+'</b></span></div>';
-    var starPct = STAR_STATE&&isNum(STAR_STATE.pct)?STAR_STATE.pct:(ETF_STATE["588000"]?ETF_STATE["588000"].pct:null);
-    var star = (SSE_STATE.price>=3700 && isNum(starPct) && starPct>=0);
-    html+='<div class="kv"><span class="k">科创50线（上证 ≥3700 且 科创50当日涨幅 ≥0%）</span><span>科创50今日 '+(isNum(starPct)?fmtPct(starPct):"—")+' → <b>'+(star?"条件已满足（14:50 终核）":"未触发")+'</b></span></div>';
+    var sseTxt = diff>0 ? "上证指数现价 "+fmtNum(SSE_STATE.price,2)+"，离 3700 还差 "+fmtNum(diff,2)+" 点" : "上证指数现价 "+fmtNum(SSE_STATE.price,2)+"，已站上 3700";
+    var mktCond=(SSE_STATE.price>=3700&&isNum(SSE_STATE.pct)&&SSE_STATE.pct>0);
+    html+='<div class="kv"><span class="k">QDII 卖出四条件</span><span>①行情（上证 ≥3700 且当日上涨）：'+sseTxt+'，上证今日 '+fmtPct(SSE_STATE.pct)+' → <b>'+(mktCond?"满足":"未满足")+'</b>；'+
+      '②站稳：'+esc(checkpointText())+'；③赎回费（份额过免赎回费期）：<b>待人工确认</b>；④宏观事件（当晚无重大事件）：<b>待人工确认</b>。四条件齐备才可执行，任一待核实不显示已触发。</span></div>';
   } else {
-    html='<div class="note">指数行情暂不可用，触发条件待行情恢复后判断。</div>';
+    html+='<div class="kv"><span class="k">QDII 卖出四条件</span><span>①行情：<b>上证指数 unavailable</b>（不以 ETF 替代指数）；②站稳：'+esc(checkpointText())+'；③赎回费：<b>待人工确认</b>；④宏观事件：<b>待人工确认</b>。整体待核实。</span></div>';
   }
+  if(sseOk&&starOk){
+    var star=(SSE_STATE.price>=3700&&STAR_STATE.pct>=0);
+    html+='<div class="kv"><span class="k">科创50线（指数口径）</span><span>科创50指数今日 '+fmtPct(STAR_STATE.pct)+'，上证 '+fmtNum(SSE_STATE.price,2)+' → <b>'+(star?"行情条件满足（仍须 14:50/14:57 站稳核查）":"未触发")+'</b>；'+esc(checkpointText())+'</span></div>';
+  } else {
+    html+='<div class="kv"><span class="k">科创50线（指数口径）</span><span><b>'+(!starOk?"科创50指数 unavailable":"上证指数 unavailable")+'</b>（不以科创50 ETF 替代指数），待核实；'+esc(checkpointText())+'</span></div>';
+  }
+  html+='<div class="note">时间标注：中继抓取时间 '+(ASHARE_FETCHED_AT?esc(fmtAsOf(ASHARE_FETCHED_AT)):"—")+'（北京时间）；指数源报价时间 '+
+    ((SSE_STATE&&SSE_STATE.srcTime)?esc(SSE_STATE.srcTime):"源未回传，待核实")+'。抓取时间不等于成交/源报价时间。</div>';
   $("triggerLines").innerHTML=html;
 }
 function renderAnomsAndSummary(){
   var haveKline=ETFS.some(function(e){ return e._klineOk; }); /* 是否至少有一只 ETF 真的拿到了 K 线数据 */
   var all=[];
-  ETFS.forEach(function(e){ (e._anoms||[]).forEach(function(a){ all.push({etf:e.name, code:e.code, time:a.time, ratio:a.ratio, amt:a.amt, pct:a.pct, kind:a.kind}); }); });
+  ETFS.forEach(function(e){ (e._anoms||[]).forEach(function(a){ all.push({etf:e.name, code:e.code, time:a.time, ratio:a.ratio, amt:a.amt, vol:a.vol, pct:a.pct, samples:a.samples, lowConf:a.lowConf}); }); });
   all.sort(function(a,b){ return b.ratio-a.ratio; });
   var top=all.slice(0,8);
   if(!haveKline){
@@ -981,7 +1104,7 @@ function renderAnomsAndSummary(){
     $("anomList").innerHTML='<div class="note">无异动：今日暂无量比 ≥2 倍的放量段。</div>';
   } else {
     $("anomList").innerHTML=top.map(function(a){
-      return '<div><span class="num">'+esc(a.time)+'</span> · '+esc(a.etf)+' · <b class="up num">'+a.ratio.toFixed(1)+'×</b> · '+esc(a.kind)+' · 段成交 '+fmtAmount(a.amt)+' · 段涨跌 <span class="'+clsPct(a.pct)+' num">'+fmtPct(a.pct)+'</span></div>';
+      return '<div><span class="num">'+esc(a.time)+'</span> · '+esc(a.etf)+' · 放量 <b class="up num">'+a.ratio.toFixed(1)+'×</b> · 段成交额 '+fmtAmount(a.amt)+' · 段涨跌 <span class="'+clsPct(a.pct)+' num">'+fmtPct(a.pct)+'</span> · 历史样本 '+(a.samples==null?"—":a.samples)+(a.lowConf?' <span class="tag calm">低置信</span>':"")+'</div>';
     }).join("");
   }
   /* 总结段 */
@@ -992,9 +1115,8 @@ function renderAnomsAndSummary(){
   var moved=ETFS.filter(function(e){ return (e._anoms||[]).length>0; });
   if(moved.length){
     parts.push(moved.map(function(e){ return e.name+" 今日出现 "+e._anoms.length+" 段放量（最高 "+Math.max.apply(null,e._anoms.map(function(a){return a.ratio;})).toFixed(1)+" 倍）"; }).join("；"));
-    var kinds={}; top.forEach(function(a){ kinds[a.kind]=(kinds[a.kind]||0)+1; });
-    var mainKind=Object.keys(kinds).sort(function(a,b){return kinds[b]-kinds[a];})[0];
-    if(mainKind) parts.push("放量段定性以「"+mainKind+"」为主");
+    var segPcts=top.filter(function(a){return isNum(a.pct);}).map(function(a){return a.pct;});
+    if(segPcts.length) parts.push("放量段段涨跌范围 "+fmtPct(Math.min.apply(null,segPcts))+" 至 "+fmtPct(Math.max.apply(null,segPcts))+"（只报事实，不作意图定性）");
   } else if(!haveKline) {
     parts.push("放量段数据暂不可用，今日异动待 5 分钟 K 线数据更新后判断");
   } else {
@@ -1003,7 +1125,8 @@ function renderAnomsAndSummary(){
   var hs=ETF_STATE["510310"], kc=ETF_STATE["588000"];
   if(hs&&kc) parts.push("沪深300ETF "+fmtPct(hs.pct)+"、科创50ETF "+fmtPct(kc.pct));
   $("ashareSummary").textContent = parts.join("；")+"。";
-  if(!inAShareSession()) $("ashareSummary").textContent += "（当前非 A 股交易时段，以上为最近收盘数据。）";
+  if(!inAShareSession()&&inHKSession()) $("ashareSummary").textContent += "（A 股已收盘，恒生科技仍交易至 16:00，其数据继续刷新。）";
+  else if(!inAShareSession()) $("ashareSummary").textContent += "（当前非 A 股交易时段，以上为最近收盘数据。）";
 }
 
 /* ================= 快照（持仓/策略） ================= */
@@ -1021,10 +1144,9 @@ var DCA=[
   ["华泰柏瑞纳斯达克100ETF联接(QDII)A","纯美指数",5],
   ["大成纳斯达克100ETF联接(QDII)A","纯美指数",5],["大成纳斯达克100ETF联接(QDII)C","纯美指数",5],
   ["万家纳斯达克100指数(QDII)A","纯美指数",5],["万家纳斯达克100指数(QDII)C","纯美指数",5],
-  ["汇添富全球移动互联灵活配置混合(QDII)A","主动",200],["汇添富全球移动互联灵活配置混合(QDII)C","主动",200],
   ["银华海外数字经济量化选股混合(QDII)C","主动",500],
   ["建信新兴市场优选混合(QDII)C","主动",500],
-  ["国富全球科技互联混合(QDII)人民币C","主动",500],
+  ["国富全球科技互联混合(QDII)人民币A","主动",100],["国富全球科技互联混合(QDII)人民币C","主动",100],
   ["华宝纳斯达克精选股票(QDII)A","主动",200],["华宝纳斯达克精选股票(QDII)C","主动",200],
   ["华夏移动互联灵活配置混合(QDII)","主动",100],
   ["天弘全球高端制造混合(QDII)C","主动",100],
@@ -1032,10 +1154,17 @@ var DCA=[
   ["华泰柏瑞中证韩交所中韩半导体ETF联接(QDII)I","中韩半导体",5]
 ];
 $("tb-dca").innerHTML = DCA.map(function(d){ return '<tr><td>'+esc(d[0])+'</td><td style="text-align:right" class="note">'+esc(d[1])+'</td><td class="num">¥'+d[2]+'</td></tr>'; }).join("");
-$("dcaSummary").innerHTML = '<div class="kv"><span class="k">每天自动扣款合计</span><b class="num">¥3,370</b></div>'+
-  '<div class="kv"><span class="k">纯美指数 · 19 只计划</span><span class="num">¥825 / 天</span></div>'+
-  '<div class="kv"><span class="k">主动基金 · 11 只计划</span><span class="num">¥2,540 / 天</span></div>'+
-  '<div class="kv"><span class="k">中韩半导体 · 1 只计划</span><span class="num">¥5 / 天</span></div>';
+var DCA_DAILY=2670; /* 现行定投 ¥2,670/天（Jason 自定，本页不作调整建议）；旧参数已清除，全页统一引用此值 */
+(function(){
+  var byCat={}, cntCat={}, total=0;
+  DCA.forEach(function(d){ total+=d[2]; byCat[d[1]]=(byCat[d[1]]||0)+d[2]; cntCat[d[1]]=(cntCat[d[1]]||0)+1; });
+  var html='<div class="kv"><span class="k">每天自动扣款合计（现行）</span><b class="num">¥'+fmtInt(DCA_DAILY)+'</b></div>';
+  Object.keys(byCat).forEach(function(c){
+    html+='<div class="kv"><span class="k">'+esc(c)+' · '+cntCat[c]+' 只计划</span><span class="num">¥'+fmtInt(byCat[c])+' / 天</span></div>';
+  });
+  if(total!==DCA_DAILY) html+='<div class="note" style="color:var(--up);font-weight:700">明细合计 ¥'+fmtInt(total)+' 与现行 ¥'+fmtInt(DCA_DAILY)+' 不一致，明细待同步，以支付宝现行计划为准。</div>';
+  $("dcaSummary").innerHTML=html;
+})();
 
 function unavailable(msg){
   $("asofBar").classList.add("err");
@@ -1093,15 +1222,40 @@ function renderSnapshot(data){
   else { Object.keys(ltp).forEach(function(k){ rows.push({k:k, amt:isNum(h.total)?ltp[k]/100*h.total:null, pct:ltp[k]}); }); }
   rows.sort(function(a,b){ return (b.pct||0)-(a.pct||0); });
   var maxPct=rows.length?(rows[0].pct||1):1;
-  $("lookthrough").innerHTML = rows.length ? rows.map(function(r){
+  var ltDate=h.lookthrough_as_of||h.structure_date||h.report_date||h.lookthrough_date||null;
+  var ltLag=null;
+  if(ltDate){ var ld=new Date(String(ltDate).slice(0,10)+"T00:00:00+08:00"); if(!isNaN(ld)) ltLag=Math.max(0,Math.round((Date.now()-ld.getTime())/86400000)); }
+  var ltNote='<div class="note" style="margin-top:6px">结构日期（季报报告期）：'+(ltDate?esc(String(ltDate).slice(0,10)):"快照未回传，待核实")+
+    (ltLag!=null?' · 滞后约 '+ltLag+' 天':"")+'。穿透为季报口径、非实时持仓，季报之间经理调仓不会反映在此分布中。</div>';
+  $("lookthrough").innerHTML = (rows.length ? rows.map(function(r){
     return '<div class="lt-row"><span>'+esc(r.k)+'</span><div class="lt-bar"><div class="lt-fill" style="width:'+Math.max(1,(r.pct||0)/maxPct*100)+'%"></div></div><span class="num" style="text-align:right">'+fmtMoney(r.amt)+' · '+(isNum(r.pct)?r.pct.toFixed(2)+"%":"—")+'</span></div>';
-  }).join("") : '<div class="note">穿透数据待正式快照写入</div>';
+  }).join("") : '<div class="note">穿透数据待正式快照写入</div>') + ltNote;
 
-  /* ---- 每日盈亏 ---- */
+  /* ---- 每日盈亏（混合净值日覆盖率，item11） ---- */
+  var fundsArr=h.funds||[];
+  var navDates={};
+  fundsArr.forEach(function(f){
+    var d=f&&f.last_nav_date?String(f.last_nav_date).slice(0,10):"缺失";
+    if(!navDates[d]) navDates[d]={n:0,amt:0};
+    navDates[d].n++; if(isNum(f.amount)) navDates[d].amt+=f.amount;
+  });
+  var dateKeys=Object.keys(navDates).filter(function(d){return d!=="缺失";}).sort();
+  var latestNav=dateKeys.length?dateKeys[dateKeys.length-1]:null;
+  var coveredAmt=0, coveredN=0;
+  fundsArr.forEach(function(f){
+    if(latestNav&&f&&String(f.last_nav_date||"").slice(0,10)===latestNav&&isNum(f.pnl)){ coveredAmt+=isNum(f.amount)?f.amount:0; coveredN++; }
+  });
+  var coverage=(isNum(h.total)&&h.total>0)?coveredAmt/h.total*100:null;
+  var distTxt=Object.keys(navDates).sort().map(function(d){
+    var v=navDates[d];
+    return d+"："+v.n+" 只 / "+fmtMoney(v.amt)+(isNum(h.total)&&h.total?"（"+(v.amt/h.total*100).toFixed(1)+"%）":"");
+  }).join("；");
   $("dailyPnl").innerHTML =
     '<div class="kv"><span class="k">今日测算（模型值）</span><b class="num '+(isNum(h.daily_pnl_estimate)?clsPct(h.daily_pnl_estimate):"")+'">'+fmtSignedMoney(h.daily_pnl_estimate)+'</b></div>'+
-    '<div class="note" style="margin-top:6px">'+esc(h.daily_pnl_note||"口径：份额 ×（最新净值 − 前一净值），净值来自东方财富；此为模型测算值，未经当日支付宝截图核对时不等于实盘数。")+'</div>'+
-    '<div class="note">模型数与支付宝实盘分开看：最近一次实盘校准误差约 0.5% 以内；当日无截图时以模型数为准并标注未核对。</div>';
+    '<div class="kv"><span class="k">日盈亏覆盖率（最新净值日 '+(latestNav||"待核实")+'）</span><span class="num">'+(coverage!=null?coverage.toFixed(1)+"%（"+coveredN+"/"+fundsArr.length+" 只，"+fmtMoney(coveredAmt)+"）":"待核实")+'</span></div>'+
+    '<div class="note" style="margin-top:6px">净值日期分布（混合净值日）：'+esc(distTxt||"待核实")+'。未覆盖部分（净值未更新/缺失）不计入当日测算，覆盖率低时测算值只代表已更新部分。</div>'+
+    '<div class="note">'+esc(h.daily_pnl_note||"口径：份额 ×（最新净值 − 前一净值），净值来自东方财富；此为模型测算值，未经当日支付宝截图核对时不等于实盘数。")+'</div>'+
+    '<div class="note">模型数与支付宝实盘分开看；当日无截图核对时标注未核对，不预设固定误差比例。</div>';
 
   /* ---- A股敞口 ---- */
   var ax=h.a_share_exposure||{};
@@ -1111,9 +1265,7 @@ function renderSnapshot(data){
     '<div class="kv"><span class="k">A 股宽基（主动配置）</span><span class="num">'+fmtMoney(ax.broad)+'</span></div>'+
     '<div class="note" style="margin-top:6px">两类分开定：宽基是主动配的，夹带是 QDII 主动基金里混入的 A 股仓位（季报口径）。</div>';
 
-  /* 968061（摩根太平洋科技，香港互认基金）：天天基金主站接口无此基金净值，快照管道恒为 null；
-     其最新净值日期以天天基金海外基金页为准（2026-12-01，单位净值 19.1100），快照缺失时在此补齐 */
-  (h.funds||[]).forEach(function(f){ if(f && f.code==="968061" && !f.last_nav_date) f.last_nav_date="2026-12-01"; });
+  /* 净值日期缺失的基金保持缺失、显示待核实，不硬编码任何日期补齐 */
   renderFunds(h.funds||[], h.total);
   renderStrategy(data);
 }
@@ -1128,7 +1280,7 @@ function fundRow(f, total){
   var pct=(isNum(f.amount)&&isNum(total)&&total)?f.amount/total*100:null;
   return '<tr><td><span class="nm">'+esc(f.name)+'</span> <span class="tk">'+esc(f.code||"")+'</span></td>'+
   '<td class="num">'+fmtMoney(f.amount)+'</td><td class="num">'+(isNum(pct)?pct.toFixed(2)+"%":"—")+'</td>'+
-  '<td class="num '+clsPct(f.pnl)+'">'+fmtSignedMoney(f.pnl)+'</td><td class="num note">'+esc(f.last_nav_date||"—")+'</td></tr>';
+  '<td class="num '+clsPct(f.pnl)+'">'+fmtSignedMoney(f.pnl)+'</td><td class="num note">'+(f.last_nav_date?esc(f.last_nav_date):'<span style="color:var(--amber);font-weight:700">待核实</span>')+'</td></tr>';
 }
 function drawFunds(){
   var q=($("fundSearch").value||"").trim().toLowerCase();
@@ -1156,7 +1308,7 @@ function badge(state){ /* safe | near | hit | na */
   if(state==="safe") return '<span class="badge ok">安全</span>';
   if(state==="near") return '<span class="badge warn">接近</span>';
   if(state==="hit") return '<span class="badge bad">已触发</span>';
-  return '<span class="badge na">待数据</span>';
+  return '<span class="badge na">待核实</span>';
 }
 function guardCard(title, bodyHTML, state){
   return '<div class="card"><h3>'+title+' '+badge(state)+'</h3>'+bodyHTML+'</div>';
@@ -1164,26 +1316,58 @@ function guardCard(title, bodyHTML, state){
 function renderStrategy(data){
   var s=data.strategy||{}, g=s.guardrails||{};
   $("stratDate").textContent = s.date?("· "+s.date):"";
-  var kpis=[
-    ["额外档", isNum(s.extra_tier)?"¥"+fmtInt(s.extra_tier):"—"],
-    ["当日总额", isNum(s.day_total)?fmtMoney(s.day_total):"—"],
-    ["其中定投", isNum(s.dca)?fmtMoney(s.dca):"¥3,370"],
-    ["执行状态", s.executed===true?"已执行":s.executed===false?"未执行":"—"]
-  ];
-  $("stratKpis").innerHTML=kpis.map(function(k){ return '<div style="background:var(--panel2);border-radius:8px;padding:8px 10px"><div class="note">'+k[0]+'</div><div class="num" style="font-size:19px;font-weight:700">'+k[1]+'</div></div>'; }).join("");
-  $("stratConclusion").textContent = s.conclusion || "结论待正式快照写入。";
-  $("adviceSummary").innerHTML = data.latest_advice_summary ? '<div class="kv"><span class="k">最新建议摘要</span></div><div style="font-size:14px;line-height:1.7">'+esc(data.latest_advice_summary)+'</div>' : "";
+  /* 额外档限定 0 / 2500 / 5000，建议与实际分离；档位外数值不展示为有效建议，标待核实 */
+var EXTRA_TIERS=[0,2500,5000];
+function tierText(v){
+if(!isNum(v)) return "待核实";
+if(EXTRA_TIERS.indexOf(v)<0) return "待核实（快照值 ¥"+fmtInt(v)+" 不在 0/2,500/5,000 档位内）";
+return "¥"+fmtInt(v);
+}
+var extraActual=isNum(s.extra_actual)?s.extra_actual:(isNum(s.actual_extra)?s.actual_extra:(isNum(s.executed_extra)?s.executed_extra:null));
+var missingKey=[];
+if(!isNum(g.qqq_close)) missingKey.push("QQQ 收盘");
+if(!isNum(g.sox_close)) missingKey.push("SOX 收盘");
+if(g.recovery_confirmed==null&&!isNum(g.recovery_count)) missingKey.push("收复状态");
+if(!isNum(g.total_loss_vs_hard_stop)&&!(SNAP&&SNAP.holdings&&isNum(SNAP.holdings.total_loss))) missingKey.push("总亏（硬暂停）");
+if(!isNum(s.extra_tier)) missingKey.push("建议额外档");
+var kpis=[
+["建议额外档", tierText(s.extra_tier)],
+["实际额外档", extraActual!=null?tierText(extraActual):(s.executed===true?"待核实（已执行但实际金额未回传）":"—（未执行）")],
+["当日总额", isNum(s.day_total)?fmtMoney(s.day_total):"—"],
+["其中定投（现行）", "¥"+fmtInt(DCA_DAILY)],
+["执行状态", s.executed===true?"已执行":s.executed===false?"未执行":"待核实"],
+["策略状态", missingKey.length?("待核实（缺："+missingKey.join("、")+"）"):"数据齐备"]
+];
+$("stratKpis").innerHTML=kpis.map(function(k){ return '<div style="background:var(--panel2);border-radius:8px;padding:8px 10px"><div class="note">'+k[0]+'</div><div class="num" style="font-size:17px;font-weight:700">'+esc(k[1])+'</div></div>';}).join("");
+$("stratConclusion").textContent = (missingKey.length?("【策略待核实：关键数据缺失（"+missingKey.join("、")+"），以下为快照原文，不作执行依据】"):"")+(s.conclusion || "结论待正式快照写入。");
+$("adviceSummary").innerHTML = data.latest_advice_summary? '<div class="kv"><span class="k">最新建议摘要</span></div><div style="font-size:14px;line-height:1.7">'+esc(data.latest_advice_summary)+'</div>': "";
 
-  /* 护栏逐条 */
+ /* 护栏逐条 */
   var cards=[];
-  /* 收复 */
-  var recState = g.recovery_confirmed===true ? "safe" : (isNum(g.recovery_count)&&g.recovery_count>=1 ? "near" : (g.recovery_confirmed===false?"hit":"na"));
-  cards.push(guardCard("收复确认（QQQ 与 SOX 同时站上 645.04 / 8997，连续 2 日）",
-    '<div class="kv"><span class="k">状态</span><b>'+(g.recovery_confirmed===true?"已确认收复":g.recovery_confirmed===false?"未确认":"—")+'</b></div>'+
-    '<div class="kv"><span class="k">连续站上线上的天数</span><span class="num">'+(isNum(g.recovery_count)?g.recovery_count+" 天":"—")+'</span></div>'+
-    '<div class="kv"><span class="k">最近收盘 QQQ / SOX</span><span class="num">'+(isNum(g.qqq_close)?fmtNum(g.qqq_close):"—")+" / "+(isNum(g.sox_close)?fmtNum(g.sox_close):"—")+'</span></div>',
-    recState));
-  /* 破位线 */
+  /* 收复：独立枚举 待核实 / 未收复 / 观察中 1/2 / 已收复 2/2 / 失效，不再用「已触发」徽章 */
+var recEnum, recBadge;
+var bothAbove=isNum(g.qqq_close)&&isNum(g.sox_close)&&g.qqq_close>=645.04&&g.sox_close>=8997;
+var eitherBelow=isNum(g.qqq_close)&&isNum(g.sox_close)&&(g.qqq_close<645.04||g.sox_close<8997);
+if(!isNum(g.qqq_close)||!isNum(g.sox_close)||(g.recovery_confirmed==null&&!isNum(g.recovery_count))){
+recEnum="待核实"; recBadge='<span class="badge na">待核实</span>';
+} else if(g.recovery_confirmed===true&&eitherBelow){
+recEnum="失效（曾确认收复，现已跌回线下）"; recBadge='<span class="badge bad">失效</span>';
+} else if(g.recovery_confirmed===true&&bothAbove){
+recEnum="已收复 2/2"; recBadge='<span class="badge ok">已收复 2/2</span>';
+} else if(isNum(g.recovery_count)&&g.recovery_count>=2&&bothAbove){
+recEnum="已收复 2/2"; recBadge='<span class="badge ok">已收复 2/2</span>';
+} else if(isNum(g.recovery_count)&&g.recovery_count===1&&bothAbove){
+recEnum="观察中 1/2"; recBadge='<span class="badge warn">观察中 1/2</span>';
+} else if(isNum(g.recovery_count)&&g.recovery_count>=1&&eitherBelow){
+recEnum="失效（观察中断，已跌回线下）"; recBadge='<span class="badge bad">失效</span>';
+} else {
+recEnum="未收复"; recBadge='<span class="badge na">未收复</span>';
+}
+cards.push('<div class="card"><h3>收复确认（QQQ 与 SOX 同时站上 645.04 / 8997，连续 2 日） '+recBadge+'</h3>'+
+'<div class="kv"><span class="k">状态（枚举）</span><b>'+esc(recEnum)+'</b></div>'+
+'<div class="kv"><span class="k">连续站上线上的天数</span><span class="num">'+(isNum(g.recovery_count)?g.recovery_count+" 天":"待核实")+'</span></div>'+
+'<div class="kv"><span class="k">最近收盘 QQQ / SOX</span><span class="num">'+(isNum(g.qqq_close)?fmtNum(g.qqq_close):"待核实")+" / "+(isNum(g.sox_close)?fmtNum(g.sox_close):"待核实")+'</span></div></div>');
+ /* 破位线 */
   var broke = (isNum(g.qqq_close)&&g.qqq_close<645.04)||(isNum(g.sox_close)&&g.sox_close<8997);
   cards.push(guardCard("破位线 645.04 / 8997",
     '<div class="kv"><span class="k">QQQ 收盘 vs 线</span><span class="num">'+(isNum(g.qqq_close)?fmtNum(g.qqq_close)+"（"+(g.qqq_close>=645.04?"+":"")+fmtNum(g.qqq_close-645.04)+"）":"—")+'</span></div>'+
@@ -1198,15 +1382,24 @@ function renderStrategy(data){
     '<div class="kv"><span class="k">阈值</span><span class="num">'+(isNum(g.nq_threshold)?fmtNum(g.nq_threshold):"—")+'</span></div>'+
     '<div class="kv"><span class="k">当前 NQ</span><span class="num">'+(isNum(g.nq_now)?fmtNum(g.nq_now):"—")+'</span></div>',
     nqState));
-  /* 硬暂停 */
-  var hardState="na";
-  if(isNum(g.total_loss_vs_hard_stop)) hardState = g.total_loss_vs_hard_stop<=0 ? "hit" : (g.total_loss_vs_hard_stop<60000 ? "near" : "safe");
-  else if(isNum(g.qqq_close)) hardState = g.qqq_close<595 ? "hit" : "safe";
-  cards.push(guardCard("硬暂停（QQQ 收盘 <595 或 总亏 ≥¥450,000，只停额外档）",
-    '<div class="kv"><span class="k">QQQ 线 / 现值</span><span class="num">595 / '+(isNum(g.qqq_close)?fmtNum(g.qqq_close):"—")+'</span></div>'+
-    '<div class="kv"><span class="k">总亏线 / 距线</span><span class="num">¥450,000 / '+(isNum(g.total_loss_vs_hard_stop)?"还差 "+fmtMoney(g.total_loss_vs_hard_stop):"—")+'</span></div>',
-    hardState));
-  /* 基金上限 */
+  /* 硬暂停 OR 逻辑：QQQ<595 与 总亏>=45万 分开算、OR 合并；任一缺失显示待核实，绝不显示安全 */
+var hsQ=isNum(g.qqq_close)?(g.qqq_close<595):null;
+var lossAmt=null;
+if(isNum(g.total_loss_vs_hard_stop)) lossAmt=450000-g.total_loss_vs_hard_stop;
+else if(SNAP&&SNAP.holdings&&isNum(SNAP.holdings.total_loss)) lossAmt=-SNAP.holdings.total_loss;
+var hsL=lossAmt!=null?(lossAmt>=450000):null;
+var hardState, hardText;
+if(hsQ===true||hsL===true){ hardState="hit"; hardText="已触发（"+(hsQ===true?"QQQ 条件":"")+(hsQ===true&&hsL===true?" + ":"")+(hsL===true?"总亏条件":"")+"）";}
+else if(hsQ===null||hsL===null){ hardState="na"; hardText="待核实（"+(hsQ===null?"QQQ 收盘缺失":"")+(hsQ===null&&hsL===null?"、":"")+(hsL===null?"总亏缺失":"")+"，不能判定安全）";}
+else if((isNum(g.qqq_close)&&g.qqq_close<630)||(lossAmt!=null&&450000-lossAmt<60000)){ hardState="near"; hardText="接近（两条件均未触发）";}
+else { hardState="safe"; hardText="安全（两条件均未触发）";}
+function condText(v){ return v===true?'<b style="color:var(--up)">已触发</b>':v===false?"未触发":'<b style="color:var(--amber)">待核实</b>';}
+cards.push(guardCard("硬暂停（QQQ 收盘 <595 或 总亏 ≥¥450,000，只停额外档）",
+'<div class="kv"><span class="k">总体（OR 合并）</span><b>'+esc(hardText)+'</b></div>'+
+'<div class="kv"><span class="k">条件一 QQQ 线 / 现值</span><span class="num">595 / '+(isNum(g.qqq_close)?fmtNum(g.qqq_close):"待核实")+' → '+condText(hsQ)+'</span></div>'+
+'<div class="kv"><span class="k">条件二 总亏线 / 当前总亏</span><span class="num">¥450,000 / '+(lossAmt!=null?fmtMoney(lossAmt)+"（距线 "+fmtMoney(450000-lossAmt)+"）":"待核实")+' → '+condText(hsL)+'</span></div>',
+hardState));
+ /* 基金上限 */
   var capState="na";
   if(isNum(g.fund_cap_gap)) capState = g.fund_cap_gap<=0 ? "hit" : (g.fund_cap_gap<100000 ? "near" : "safe");
   cards.push(guardCard("基金上限 ¥2,000,000",
@@ -1221,18 +1414,38 @@ function renderStrategy(data){
     isNum(s.day_total)?(s.day_total>10000?"hit":"safe"):"na"));
   $("guardrails").innerHTML=cards.join("");
 
-  /* 卖出线 */
-  var sl=s.sell_lines||{};
-  function sellCard(name, line){
-    if(!line) return '<div class="card"><h3>'+name+'</h3><div class="note">待正式快照写入</div></div>';
-    var st = line.status==="已触发" ? "hit" : "safe";
-    return '<div class="card"><h3>'+name+' '+badge(line.status?(line.status==="已触发"?"hit":"safe"):"na")+'</h3>'+
-      '<div class="kv"><span class="k">当前状态</span><b>'+esc(line.status||"—")+'</b></div>'+
-      '<div class="kv"><span class="k">触发条件</span><span>'+esc(line.condition||"—")+'</span></div>'+
-      '<div class="kv"><span class="k">计划金额</span><span class="num">'+fmtMoney(line.amount)+'</span></div>'+
-      (line.detail?'<div class="kv"><span class="k">明细</span><span>'+esc(line.detail)+'</span></div>':"")+'</div>';
-  }
-  $("sellLines").innerHTML = sellCard("QDII 线", sl.qdii) + sellCard("科创50线", sl.star50);
+  renderSellLines();
+}
+
+/* 卖出线四条件卡（item13）：行情/站稳/赎回费待人工/宏观事件 + 14:50/14:57 核查；科创50 只用指数不用 ETF 替代 */
+function renderSellLines(){
+var el=$("sellLines"); if(!el) return;
+var s=(SNAP&&SNAP.strategy)||{}, sl=s.sell_lines||{};
+var sseOk=SSE_STATE&&isNum(SSE_STATE.price), starOk=STAR_STATE&&isNum(STAR_STATE.pct);
+var mktCond=sseOk?(SSE_STATE.price>=3700&&isNum(SSE_STATE.pct)&&SSE_STATE.pct>0):null;
+var standOk=(SSE_OBS.t1450!=null&&SSE_OBS.t1457!=null)?(SSE_OBS.t1450>=3700&&SSE_OBS.t1457>=3700):null;
+function condRow(name, val, detail){
+var t=val===true?'<b style="color:var(--down)">满足</b>':val===false?'<b>未满足</b>':'<b style="color:var(--amber)">待核实</b>';
+return '<div class="kv"><span class="k">'+name+'</span><span>'+detail+' → '+t+'</span></div>';
+}
+var q=sl.qdii||{};
+var qdiiCard='<div class="card"><h3>QDII 线 · 四条件 <span class="badge na">'+(mktCond===true&&standOk===true?"行情/站稳满足，仍待人工两项":"未齐备/待核实")+'</span></h3>'+
+condRow("① 行情条件", mktCond, sseOk?("上证指数 "+fmtNum(SSE_STATE.price,2)+"（"+fmtPct(SSE_STATE.pct)+"），须 ≥3700 且当日上涨"):"上证指数 unavailable（不以 ETF 替代）")+
+condRow("② 站稳条件", standOk, esc(checkpointText()))+
+'<div class="kv"><span class="k">③ 赎回费条件</span><span>份额过免赎回费期（优先 C 类）→ <b style="color:var(--amber)">待人工确认</b></span></div>'+
+'<div class="kv"><span class="k">④ 宏观事件条件</span><span>当晚无美股重大宏观事件 → <b style="color:var(--amber)">待人工确认</b></span></div>'+
+'<div class="kv"><span class="k">计划金额</span><span class="num">'+fmtMoney(q.amount)+'</span></div>'+
+(q.detail?'<div class="kv"><span class="k">明细</span><span>'+esc(q.detail)+'</span></div>':"")+
+(q.status?'<div class="note">快照状态：'+esc(q.status)+'（快照原文，与上方实时四条件分开看）</div>':"")+
+'<div class="note">四条件齐备才可执行；任一待人工/待核实不显示已触发。</div></div>';
+var st=sl.star50||{};
+var starCond=(sseOk&&starOk)?(SSE_STATE.price>=3700&&STAR_STATE.pct>=0):null;
+var starCard='<div class="card"><h3>科创50线 · 指数口径 <span class="badge na">'+(starCond===true&&standOk===true?"行情/站稳满足":"未齐备/待核实")+'</span></h3>'+
+condRow("① 行情条件", starCond, (sseOk&&starOk)?("上证指数 "+fmtNum(SSE_STATE.price,2)+"，科创50指数 "+fmtPct(STAR_STATE.pct)+"，须上证 ≥3700 且科创50 ≥0%"):((!starOk?"科创50指数 unavailable":"上证指数 unavailable")+"（不以科创50 ETF 替代指数）"))+
+condRow("② 站稳条件", standOk, esc(checkpointText()))+
+'<div class="kv"><span class="k">计划金额</span><span class="num">'+fmtMoney(st.amount)+'</span></div>'+
+(st.status?'<div class="note">快照状态：'+esc(st.status)+'（快照原文，与上方实时条件分开看）</div>':"")+'</div>';
+el.innerHTML=qdiiCard+starCard;
 }
 
 var snapRetryUsed=false;
@@ -1257,7 +1470,7 @@ var FALLBACK_AT = "2026-12-03T13:08:14.448+08:00";
 var FALLBACK_QUOTES = {"vix": [18.38, -4.57, -0.88], "tnx": [5.076, 0.44, 0.022], "qqq": [666.26, -0.56, -3.75], "sox": [9626.7975, -2.59, -256.3878], "soxx": [141.16, -2.55, -3.7], "gc": [3676.7, -0.08, -2.8], "au9999": [783.8, 1.29, 10], "nq": [27572.303, 0.57, 157.303], "es": [7421.76, 0.09, 7.01], "cl": [86.832, -0.18, -0.158], "dxy": [105.067, 0.22, 0.231], "hsi": [22692.47, -0.93, -210.46], "c_nvda": [151.72, -3, -4.7], "c_avgo": [340.36, -0.44, -1.5], "c_mu": [719.51, -1.65, -12.07], "c_sndk": [90.07, -4.05, -3.8], "c_intc": [60.5, -3.26, -2.04], "c_amd": [457.75, -1.28, -5.95], "c_mrvl": [153.92, 0.16, 0.25], "c_amat": [331.23, -4.15, -14.33], "c_asml": [1311.45, -1.58, -21.05], "c_lrcx": [199.11, -3.72, -7.7], "c_klac": [146.96, -3.73, -5.7], "c_wdc": [323.2, -4.16, -14.02], "c_lite": [587.32, 1.2, 6.97], "c_glw": [115.73, -2.06, -2.44], "aapl": [350.95, -0.07, -0.24], "msft": [476.54, 0.23, 1.08], "amzn": [262.47, 0.0, -0.01], "googl": [291.63, -2.78, -8.345], "meta": [646.3, -0.26, -1.67], "tsla": [424.59, 0.03, 0.13], "spcx": [139.87, 1.72, 2.37], "skhy": [131.38, -1.94, -2.6], "vxn": [26.46, -2.93, -0.8], "ixic": [24689.01, -0.45, -111.03], "gspc": [7401.26, -0.04, -2.94], "dji": [51257.32, 0.63, 322.02], "rut": [2781.24, 0.55, 15.18], "n225": [61704.75, 1.77, 1072.02], "ks11": [5533.48, 3.45, 184.62], "twii": [42201.8, 1.59, 661.8], "nvda": [151.72, -3, -4.7], "hstech": [3502.97, -1.06, -37.38]};
 var FALLBACK_ASHARE_SUMMARY = "快照（13:08）：上证 3663.23（-0.12%），离 3700 还差 36.77 点，两条卖出线均未触发；沪深300ETF -0.30%、科创50ETF -0.47%、中证500ETF +0.82%、恒生科技ETF -0.66%，快照时点 4 只 ETF 量比均低于 2 倍、无放量异动。实时数据拉取成功后自动更新。";
 var FALLBACK_ASHARE = {"ok": true, "fetchedAt": "2026-12-03T13:08:21.979+08:00", "etfs": [{"code": "510310", "price": 4.022, "chg_pct": -0.3, "turnover": 244460637, "volume_ratio": 0.01}, {"code": "588000", "price": 1.47, "chg_pct": -0.47, "turnover": 5565329305, "volume_ratio": 0.34}, {"code": "510500", "price": 6.659, "chg_pct": 0.82, "turnover": 1381010136, "volume_ratio": 0.36}, {"code": "513010", "price": 0.454, "chg_pct": -0.66, "turnover": 429845192, "volume_ratio": 0.74}], "indices": {"sse": {"price": 3663.2346, "chg_pct": -0.12}, "star50": {"price": 1390.6351, "chg_pct": -0.51}}};
-var FALLBACK_SNAP = {"as_of": "2026-12-03T12:29:03+08:00", "as_of_date": "2026-12-03", "slot": "10:00", "source_advice_file": "fund-daily-20261203-1000.md", "holdings": {"total": 1302958.88, "cost": 1591703.8, "total_loss": -288744.92, "lookthrough": {"美国": 756701.01, "黄金": 187219.62, "中国内地": 165771.8, "韩国": 63671.72, "中国香港": 57567.31, "日本": 37012.01, "中国台湾": 24266.67, "全球未分拆": 3322.08, "新加坡": 2799.85, "印度": 2726.17, "泰国": 1399.93, "德国": 379.79, "荷兰": 120.91}, "lookthrough_pct": {"美国": 58.08, "黄金": 14.37, "中国内地": 12.72, "韩国": 4.89, "中国香港": 4.42, "日本": 2.84, "中国台湾": 1.86, "全球未分拆": 0.25, "新加坡": 0.21, "印度": 0.21, "泰国": 0.11, "德国": 0.03, "荷兰": 0.01}, "a_share_exposure": {"total": 89818.72, "pct": 6.89, "active_embedded": 49463.42, "broad": 40355.3}, "daily_pnl_estimate": 0, "daily_pnl_note": "今日晨间无新公布净值，按 0 计", "funds": [{"code": "022653", "name": "华安黄金ETF联接I", "amount": 148155.6, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018036", "name": "长城全球新能源汽车股票(QDII-LOF)C", "amount": 110832.76, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "968061", "name": "摩根太平洋科技人民币对冲累计", "amount": 70438.41, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008254", "name": "华宝致远混合(QDII)C", "amount": 64770.4, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016701", "name": "银华海外数字经济量化选股混合(QDII)A", "amount": 64739.38, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "501226", "name": "长城全球新能源汽车股票(QDII-LOF)A", "amount": 59826.74, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008253", "name": "华宝致远混合(QDII)A", "amount": 51941.89, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "006555", "name": "浦银全球智能科技股票(QDII)A", "amount": 48590.8, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "014002", "name": "浦银全球智能科技股票(QDII)C", "amount": 35642.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "539002", "name": "建信新兴市场优选混合(QDII)A", "amount": 38922.4, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "270023", "name": "广发全球精选股票(QDII)A", "amount": 34810.21, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018230", "name": "易方达全球优质企业混合(QDII)C", "amount": 32812.19, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "002207", "name": "前海开源金银珠宝混合C", "amount": 31981.46, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018147", "name": "建信新兴市场优选混合(QDII)C", "amount": 33679, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "005698", "name": "华夏全球科技先锋混合(QDII)A", "amount": 30775.29, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "024239", "name": "华夏全球科技先锋混合(QDII)C", "amount": 30112.32, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "013810", "name": "广发科创50联接A", "amount": 28359.08, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "017654", "name": "创金合信全球芯片产业股票(QDII)C", "amount": 31100.61, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "002891", "name": "华夏移动互联灵活配置混合(QDII)", "amount": 28542.04, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021662", "name": "国富亚洲机会股票（QDII）C", "amount": 26579.78, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016702", "name": "银华海外数字经济量化选股混合(QDII)C", "amount": 24683.26, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022184", "name": "富国全球科技互联网股票(QDII)C", "amount": 23701.27, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "006373", "name": "国富全球科技互联混合（QDII）人民币A", "amount": 21609.62, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021842", "name": "国富全球科技互联混合（QDII）人民币C", "amount": 20878.88, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017731", "name": "嘉实全球产业升级股票(QDII)C", "amount": 17725.85, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017730", "name": "嘉实全球产业升级股票(QDII)A", "amount": 17232.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021277", "name": "广发全球精选股票(QDII)C", "amount": 14685.93, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "013308", "name": "易方达恒生科技ETF联接(QDII)A", "amount": 13282.63, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "016665", "name": "天弘全球高端制造混合(QDII)C", "amount": 12839.58, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "519981", "name": "长信美国标准普尔100等权重指数增强(QDII)", "amount": 11155.63, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "100055", "name": "富国全球科技互联网股票(QDII)A", "amount": 11388.11, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016664", "name": "天弘全球高端制造混合(QDII)A", "amount": 8379.65, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "000216", "name": "华安黄金ETF联接A", "amount": 7082.56, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "015202", "name": "汇添富全球移动互联灵活配置混合(QDII)C", "amount": 7364.37, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "001668", "name": "汇添富全球移动互联灵活配置混合(QDII)A", "amount": 7355.15, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017437", "name": "华宝纳斯达克精选股票(QDII)C", "amount": 6673.1, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017436", "name": "华宝纳斯达克精选股票(QDII)A", "amount": 6664.5, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017204", "name": "华宝海外科技股票(QDII-FOF-LOF)C", "amount": 6519.3, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "160119", "name": "南方中证500ETF联接(LOF)A", "amount": 6241.05, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "008776", "name": "华安沪深300ETF联接A", "amount": 5755.17, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "005534", "name": "华夏新时代灵活配置混合(QDII)", "amount": 6335.6, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "501312", "name": "华宝海外科技股票(QDII-FOF-LOF)A", "amount": 4372.53, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008401", "name": "大成标普500等权重指数(QDII)C", "amount": 3751.26, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "096001", "name": "大成标普500等权重指数(QDII)A", "amount": 3747.67, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019441", "name": "万家纳斯达克100指数(QDII)A", "amount": 3302.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019736", "name": "宝盈纳斯达克100指数(QDII)A", "amount": 2777.71, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019737", "name": "宝盈纳斯达克100指数(QDII)C", "amount": 2220.81, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019118", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)E", "amount": 1879.35, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017093", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)C", "amount": 1878.58, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017091", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)A", "amount": 1877.85, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012920", "name": "易方达全球成长精选混合(QDII)A", "amount": 1662.53, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012922", "name": "易方达全球成长精选混合(QDII)C", "amount": 1659.55, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "160213", "name": "国泰纳斯达克100指数(QDII)", "amount": 1466.02, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022681", "name": "华泰柏瑞中证韩交所中韩半导体ETF联接(QDII)I", "amount": 1384.1, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018044", "name": "天弘纳斯达克100指数(QDII)C", "amount": 1119.36, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018043", "name": "天弘纳斯达克100指数(QDII)A", "amount": 1118.7, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "007722", "name": "天弘标普500(QDII-FOF)C", "amount": 963.52, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "007721", "name": "天弘标普500(QDII-FOF)A", "amount": 963.12, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019442", "name": "万家纳斯达克100指数(QDII)C", "amount": 787.09, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019305", "name": "摩根标普500指数(QDII)C", "amount": 468.94, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017641", "name": "摩根标普500指数(QDII)A", "amount": 468.56, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012752", "name": "建信纳斯达克100指数C(QDII)", "amount": 461.28, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "539001", "name": "建信纳斯达克100指数A(QDII)", "amount": 461.15, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019173", "name": "摩根纳斯达克100指数(QDII)C", "amount": 460.17, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019172", "name": "摩根纳斯达克100指数(QDII)A", "amount": 459.8, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016453", "name": "南方纳斯达克100指数(QDII)C", "amount": 460.12, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016452", "name": "南方纳斯达克100指数(QDII)A", "amount": 459.68, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008971", "name": "大成纳斯达克100ETF联接(QDII)C", "amount": 456.64, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "000834", "name": "大成纳斯达克100ETF联接(QDII)A", "amount": 456.38, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019524", "name": "华泰柏瑞纳斯达克100ETF联接(QDII)A", "amount": 258.08, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022525", "name": "天弘纳斯达克100指数(QDII)D", "amount": 210.67, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019548", "name": "招商纳斯达克100ETF联接(QDII)C", "amount": 146.5, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019547", "name": "招商纳斯达克100ETF联接(QDII)A", "amount": 146.44, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "040046", "name": "华安纳斯达克100ETF联接(QDII)A", "amount": 132.57, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "014978", "name": "华安纳斯达克100ETF联接(QDII)C", "amount": 132.36, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021773", "name": "汇添富纳斯达克100ETF联接(QDII)E", "amount": 73.79, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018967", "name": "汇添富纳斯达克100ETF联接(QDII)C", "amount": 73.76, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018966", "name": "汇添富纳斯达克100ETF联接(QDII)A", "amount": 73.74, "pnl": 0, "last_nav_date": "2026-12-01"}]}, "strategy": {"date": "2026-12-03", "extra_tier": 2500, "day_total": 5870, "dca": 3370, "executed": true, "conclusion": "今日总额 5,870 已锁定，不再追加——定投 3,370 照常自动扣 + 额外 2,500 已执行（国富 C ¥2,000 + 建信 C ¥500，Jason 08:28 已报）。14:00 不再做加仓最终决定，改为盘中复核（上证收盘、卖出线 14:50 核查、CRM 跌幅传导）。", "guardrails": {"qqq_close": 666.26, "sox_close": 9626.8, "recovery_count": 4, "recovery_confirmed": true, "nq_benchmark": 26765, "nq_threshold": 26176.17, "nq_now": 27479.51, "hard_stop_qqq": 595, "hard_stop_loss": 450000, "total_loss_vs_hard_stop": 161255.07, "fund_cap": 2000000, "fund_cap_gap": 697041.13}, "sell_lines": {"qdii": {"status": "未触发", "condition": "上证≥3700站住且当日上涨", "amount": 43487, "detail": "嘉实50%/先锋40%/天弘30%"}, "star50": {"status": "未触发", "condition": "上证≥3700且科创50当日涨幅≥0%", "amount": 6841}}}, "market": {"qqq_close": 666.26, "sox_close": 9626.8, "vix": 18.38, "tnx": 5.076, "gc": 3687.31, "au9999": 784.6, "nq_futures": 27479.51, "sse": 3665.1, "sse_chg_pct": -0.07, "star50": 1381.47, "star50_chg_pct": -1.16, "snapshot_time": "2026-12-03T10:00:00+08:00"}, "latest_advice_summary": "今日总额 5,870 已锁定，不再追加——定投 3,370 照常自动扣 + 额外 2,500 已执行（国富 C ¥2,000 + 建信 C ¥500，Jason 08:28 已报）。"};
+var FALLBACK_SNAP = {"as_of": "2026-12-03T12:29:03+08:00", "as_of_date": "2026-12-03", "slot": "10:00", "source_advice_file": "fund-daily-20261203-1000.md", "holdings": {"total": 1302958.88, "cost": 1591703.8, "total_loss": -288744.92, "lookthrough": {"美国": 756701.01, "黄金": 187219.62, "中国内地": 165771.8, "韩国": 63671.72, "中国香港": 57567.31, "日本": 37012.01, "中国台湾": 24266.67, "全球未分拆": 3322.08, "新加坡": 2799.85, "印度": 2726.17, "泰国": 1399.93, "德国": 379.79, "荷兰": 120.91}, "lookthrough_pct": {"美国": 58.08, "黄金": 14.37, "中国内地": 12.72, "韩国": 4.89, "中国香港": 4.42, "日本": 2.84, "中国台湾": 1.86, "全球未分拆": 0.25, "新加坡": 0.21, "印度": 0.21, "泰国": 0.11, "德国": 0.03, "荷兰": 0.01}, "a_share_exposure": {"total": 89818.72, "pct": 6.89, "active_embedded": 49463.42, "broad": 40355.3}, "daily_pnl_estimate": 0, "daily_pnl_note": "今日晨间无新公布净值，按 0 计", "funds": [{"code": "022653", "name": "华安黄金ETF联接I", "amount": 148155.6, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018036", "name": "长城全球新能源汽车股票(QDII-LOF)C", "amount": 110832.76, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "968061", "name": "摩根太平洋科技人民币对冲累计", "amount": 70438.41, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008254", "name": "华宝致远混合(QDII)C", "amount": 64770.4, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016701", "name": "银华海外数字经济量化选股混合(QDII)A", "amount": 64739.38, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "501226", "name": "长城全球新能源汽车股票(QDII-LOF)A", "amount": 59826.74, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008253", "name": "华宝致远混合(QDII)A", "amount": 51941.89, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "006555", "name": "浦银全球智能科技股票(QDII)A", "amount": 48590.8, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "014002", "name": "浦银全球智能科技股票(QDII)C", "amount": 35642.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "539002", "name": "建信新兴市场优选混合(QDII)A", "amount": 38922.4, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "270023", "name": "广发全球精选股票(QDII)A", "amount": 34810.21, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018230", "name": "易方达全球优质企业混合(QDII)C", "amount": 32812.19, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "002207", "name": "前海开源金银珠宝混合C", "amount": 31981.46, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018147", "name": "建信新兴市场优选混合(QDII)C", "amount": 33679, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "005698", "name": "华夏全球科技先锋混合(QDII)A", "amount": 30775.29, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "024239", "name": "华夏全球科技先锋混合(QDII)C", "amount": 30112.32, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "013810", "name": "广发科创50联接A", "amount": 28359.08, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "017654", "name": "创金合信全球芯片产业股票(QDII)C", "amount": 31100.61, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "002891", "name": "华夏移动互联灵活配置混合(QDII)", "amount": 28542.04, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021662", "name": "国富亚洲机会股票（QDII）C", "amount": 26579.78, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016702", "name": "银华海外数字经济量化选股混合(QDII)C", "amount": 24683.26, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022184", "name": "富国全球科技互联网股票(QDII)C", "amount": 23701.27, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "006373", "name": "国富全球科技互联混合（QDII）人民币A", "amount": 21609.62, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021842", "name": "国富全球科技互联混合（QDII）人民币C", "amount": 20878.88, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017731", "name": "嘉实全球产业升级股票(QDII)C", "amount": 17725.85, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017730", "name": "嘉实全球产业升级股票(QDII)A", "amount": 17232.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021277", "name": "广发全球精选股票(QDII)C", "amount": 14685.93, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "013308", "name": "易方达恒生科技ETF联接(QDII)A", "amount": 13282.63, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "016665", "name": "天弘全球高端制造混合(QDII)C", "amount": 12839.58, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "519981", "name": "长信美国标准普尔100等权重指数增强(QDII)", "amount": 11155.63, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "100055", "name": "富国全球科技互联网股票(QDII)A", "amount": 11388.11, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016664", "name": "天弘全球高端制造混合(QDII)A", "amount": 8379.65, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "000216", "name": "华安黄金ETF联接A", "amount": 7082.56, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "015202", "name": "汇添富全球移动互联灵活配置混合(QDII)C", "amount": 7364.37, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "001668", "name": "汇添富全球移动互联灵活配置混合(QDII)A", "amount": 7355.15, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017437", "name": "华宝纳斯达克精选股票(QDII)C", "amount": 6673.1, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017436", "name": "华宝纳斯达克精选股票(QDII)A", "amount": 6664.5, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017204", "name": "华宝海外科技股票(QDII-FOF-LOF)C", "amount": 6519.3, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "160119", "name": "南方中证500ETF联接(LOF)A", "amount": 6241.05, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "008776", "name": "华安沪深300ETF联接A", "amount": 5755.17, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "005534", "name": "华夏新时代灵活配置混合(QDII)", "amount": 6335.6, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "501312", "name": "华宝海外科技股票(QDII-FOF-LOF)A", "amount": 4372.53, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008401", "name": "大成标普500等权重指数(QDII)C", "amount": 3751.26, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "096001", "name": "大成标普500等权重指数(QDII)A", "amount": 3747.67, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019441", "name": "万家纳斯达克100指数(QDII)A", "amount": 3302.31, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019736", "name": "宝盈纳斯达克100指数(QDII)A", "amount": 2777.71, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019737", "name": "宝盈纳斯达克100指数(QDII)C", "amount": 2220.81, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019118", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)E", "amount": 1879.35, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017093", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)C", "amount": 1878.58, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017091", "name": "景顺长城纳斯达克科技市值加权ETF联接(QDII)A", "amount": 1877.85, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012920", "name": "易方达全球成长精选混合(QDII)A", "amount": 1662.53, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012922", "name": "易方达全球成长精选混合(QDII)C", "amount": 1659.55, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "160213", "name": "国泰纳斯达克100指数(QDII)", "amount": 1466.02, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022681", "name": "华泰柏瑞中证韩交所中韩半导体ETF联接(QDII)I", "amount": 1384.1, "pnl": 0, "last_nav_date": "2026-12-02"}, {"code": "018044", "name": "天弘纳斯达克100指数(QDII)C", "amount": 1119.36, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018043", "name": "天弘纳斯达克100指数(QDII)A", "amount": 1118.7, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "007722", "name": "天弘标普500(QDII-FOF)C", "amount": 963.52, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "007721", "name": "天弘标普500(QDII-FOF)A", "amount": 963.12, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019442", "name": "万家纳斯达克100指数(QDII)C", "amount": 787.09, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019305", "name": "摩根标普500指数(QDII)C", "amount": 468.94, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "017641", "name": "摩根标普500指数(QDII)A", "amount": 468.56, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "012752", "name": "建信纳斯达克100指数C(QDII)", "amount": 461.28, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "539001", "name": "建信纳斯达克100指数A(QDII)", "amount": 461.15, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019173", "name": "摩根纳斯达克100指数(QDII)C", "amount": 460.17, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019172", "name": "摩根纳斯达克100指数(QDII)A", "amount": 459.8, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016453", "name": "南方纳斯达克100指数(QDII)C", "amount": 460.12, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "016452", "name": "南方纳斯达克100指数(QDII)A", "amount": 459.68, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "008971", "name": "大成纳斯达克100ETF联接(QDII)C", "amount": 456.64, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "000834", "name": "大成纳斯达克100ETF联接(QDII)A", "amount": 456.38, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019524", "name": "华泰柏瑞纳斯达克100ETF联接(QDII)A", "amount": 258.08, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "022525", "name": "天弘纳斯达克100指数(QDII)D", "amount": 210.67, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019548", "name": "招商纳斯达克100ETF联接(QDII)C", "amount": 146.5, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "019547", "name": "招商纳斯达克100ETF联接(QDII)A", "amount": 146.44, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "040046", "name": "华安纳斯达克100ETF联接(QDII)A", "amount": 132.57, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "014978", "name": "华安纳斯达克100ETF联接(QDII)C", "amount": 132.36, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "021773", "name": "汇添富纳斯达克100ETF联接(QDII)E", "amount": 73.79, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018967", "name": "汇添富纳斯达克100ETF联接(QDII)C", "amount": 73.76, "pnl": 0, "last_nav_date": "2026-12-01"}, {"code": "018966", "name": "汇添富纳斯达克100ETF联接(QDII)A", "amount": 73.74, "pnl": 0, "last_nav_date": "2026-12-01"}]}, "strategy": {"date": "2026-12-03", "extra_tier": 2500, "day_total": 5170, "dca": 2670, "executed": true, "conclusion": "今日总额 5,170 已锁定，不再追加——定投 2,670 照常自动扣 + 额外 2,500 已执行（国富 C ¥2,000 + 建信 C ¥500，Jason 08:28 已报）。14:00 不再做加仓最终决定，改为盘中复核（上证收盘、卖出线 14:50 核查、CRM 跌幅传导）。", "guardrails": {"qqq_close": 666.26, "sox_close": 9626.8, "recovery_count": 4, "recovery_confirmed": true, "nq_benchmark": 26765, "nq_threshold": 26176.17, "nq_now": 27479.51, "hard_stop_qqq": 595, "hard_stop_loss": 450000, "total_loss_vs_hard_stop": 161255.07, "fund_cap": 2000000, "fund_cap_gap": 697041.13}, "sell_lines": {"qdii": {"status": "未触发", "condition": "上证≥3700站住且当日上涨", "amount": 43487, "detail": "嘉实50%/先锋40%/天弘30%"}, "star50": {"status": "未触发", "condition": "上证≥3700且科创50当日涨幅≥0%", "amount": 6841}}}, "market": {"qqq_close": 666.26, "sox_close": 9626.8, "vix": 18.38, "tnx": 5.076, "gc": 3687.31, "au9999": 784.6, "nq_futures": 27479.51, "sse": 3665.1, "sse_chg_pct": -0.07, "star50": 1381.47, "star50_chg_pct": -1.16, "snapshot_time": "2026-12-03T10:00:00+08:00"}, "latest_advice_summary": "今日总额 5,170 已锁定，不再追加——定投 2,670 照常自动扣 + 额外 2,500 已执行（国富 C ¥2,000 + 建信 C ¥500，Jason 08:28 已报）。"};
 function applyFallbacks(){
   Object.keys(FALLBACK_QUOTES).forEach(function(k){ var q=FALLBACK_QUOTES[k]; setQuote(k, q[0], q[1], q[2], {src:"fallback", fallback:true}); });
   fgWorkerAt=Date.now();
@@ -1303,7 +1516,7 @@ setInterval(loadSnapshot, 5*60*1000);
 setInterval(function(){ if(quoteBusy && Date.now()-quoteRoundStart>50000) quoteBusy=false; refreshQuotes(); }, 60*1000);
 setInterval(fetchChainTokens, 60*1000);
 setInterval(function(){ loadFG(); }, 5*60*1000);
-setInterval(function(){ if(inAShareSession()) refreshAShare(); }, 60*1000);
+setInterval(function(){ if(inAShareSession()||inHKSession()) refreshAShare(); }, 60*1000);
 </script>
 </body>
 </html>
