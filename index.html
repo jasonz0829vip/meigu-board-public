@@ -1146,7 +1146,9 @@ var DCA=[
   ["大成纳斯达克100ETF联接(QDII)A","标准指数/变体",5],["大成纳斯达克100ETF联接(QDII)C","标准指数/变体",5],
   ["万家纳斯达克100指数(QDII)A","标准指数/变体",5],["万家纳斯达克100指数(QDII)C","标准指数/变体",5],
   ["银华海外数字经济量化选股混合(QDII)A","QDII主动",500],
-  ["建信新兴市场优选混合(QDII)C","QDII主动",500],
+  ["中银全球策略(QDII-FOF)A","QDII主动",666.66],
+  ["长盛环球行业混合(QDII)A","QDII主动",100],
+  ["国泰纳斯达克100指数(QDII)","标准指数/变体",10],
   ["国富全球科技互联混合(QDII)人民币A","QDII主动",100],["国富全球科技互联混合(QDII)人民币C","QDII主动",100],
   ["华宝纳斯达克精选股票(QDII)A","QDII主动",200],["华宝纳斯达克精选股票(QDII)C","QDII主动",200],
   ["华夏移动互联灵活配置混合(QDII)","QDII主动",100],
@@ -1155,15 +1157,22 @@ var DCA=[
   ["华泰柏瑞中证韩交所中韩半导体ETF联接(QDII)I","中韩半导体指数",5]
 ];
 $("tb-dca").innerHTML = DCA.map(function(d){ return '<tr><td>'+esc(d[0])+'</td><td style="text-align:right" class="note">'+esc(d[1])+'</td><td class="num">¥'+d[2]+'</td></tr>'; }).join("");
-var DCA_DAILY=2670; /* 现行定投 ¥2,670/天（Jason 自定，本页不作调整建议）；旧参数已清除，全页统一引用此值 */
+var DCA_DAILY=(function(){ /* 现行定投（Jason 自定，本页不作调整建议）：2026-12-14 为 ¥2,680/31，2026-12-15 起 ¥2,946.66/32，此前 ¥2,670/30；历史不回改。快照到达后以 strategy.dca_amount 为准，此值仅作兜底 */
+  var d=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Shanghai"}));
+  var key=d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+  if(key>=20261215) return 2946.66;
+  if(key===20261214) return 2680;
+  return 2670;
+})();
+function fmtDca(x){ if(!isNum(x)) return "—"; return Math.abs(x-Math.round(x))<0.005?fmtInt(x):fmtNum(x,2); }
 (function(){
   var byCat={}, cntCat={}, total=0;
   DCA.forEach(function(d){ total+=d[2]; byCat[d[1]]=(byCat[d[1]]||0)+d[2]; cntCat[d[1]]=(cntCat[d[1]]||0)+1; });
-  var html='<div class="kv"><span class="k">每天自动扣款合计（现行）</span><b class="num">¥'+fmtInt(DCA_DAILY)+'</b></div>';
+  var html='<div class="kv"><span class="k">每天自动扣款合计（现行）</span><b class="num">¥'+fmtDca(DCA_DAILY)+'</b></div>';
   Object.keys(byCat).forEach(function(c){
-    html+='<div class="kv"><span class="k">'+esc(c)+' · '+cntCat[c]+' 只计划</span><span class="num">¥'+fmtInt(byCat[c])+' / 天</span></div>';
+    html+='<div class="kv"><span class="k">'+esc(c)+' · '+cntCat[c]+' 只计划</span><span class="num">¥'+fmtDca(byCat[c])+' / 天</span></div>';
   });
-  if(total!==DCA_DAILY) html+='<div class="note" style="color:var(--up);font-weight:700">明细合计 ¥'+fmtInt(total)+' 与现行 ¥'+fmtInt(DCA_DAILY)+' 不一致，明细待同步，以支付宝现行计划为准。</div>';
+  if(Math.abs(total-DCA_DAILY)>0.01) html+='<div class="note" style="color:var(--up);font-weight:700">明细合计 ¥'+fmtDca(total)+' 与现行 ¥'+fmtDca(DCA_DAILY)+' 不一致，明细待同步，以支付宝现行计划为准。</div>';
   $("dcaSummary").innerHTML=html;
 })();
 
@@ -1357,18 +1366,18 @@ function renderSimulator(sim){
     '<div class="kv"><span class="k">补仓池 / 余额宝</span><span>不设池（只看 200 万上限）/ '+(a.yeb==null?"未知（按 0 计，合计不含现有余额宝）":fmtMoney(a.yeb))+'</span></div>'+
     '<div class="grid c2" style="margin-top:8px"><div><h3>250 天情景</h3><table><thead><tr><th>情景</th><th>合计</th><th>累计盈亏</th><th>触顶</th></tr></thead><tbody>'+scenRows(s250,"250")+'</tbody></table></div>'+
     '<div><h3>500 天情景</h3><table><thead><tr><th>情景</th><th>合计</th><th>累计盈亏</th><th>触顶</th></tr></thead><tbody>'+scenRows(s500,"500")+'</tbody></table></div></div>'+
-    '<div class="note" style="margin-top:6px">'+esc(sim.note||"")+' 定投 ¥2,670/天按现行 30 只计划分仓；交易日按周一至周五计，日期约 ±1 周。</div>';
+    '<div class="note" style="margin-top:6px">'+esc(sim.note||"")+' 定投按现行计划分仓（2026-12-15 起 ¥2,946.66/天 · 32 只）；交易日按周一至周五计，日期约 ±1 周。</div>';
 }
 /* ---- 定投明细（快照同步，覆盖硬编码兜底）---- */
 function renderDcaPlans(plans){
-  $("tb-dca").innerHTML=plans.map(function(d){ return '<tr><td>'+esc(d.name)+'</td><td style="text-align:right" class="note">'+esc(d.vehicle||"未知")+'</td><td class="num">¥'+fmtInt(d.amount)+'</td></tr>'; }).join("");
+  $("tb-dca").innerHTML=plans.map(function(d){ return '<tr><td>'+esc(d.name)+'</td><td style="text-align:right" class="note">'+esc(d.vehicle||"未知")+'</td><td class="num">¥'+fmtDca(d.amount)+'</td></tr>'; }).join("");
   var byCat={},cntCat={},total=0;
   plans.forEach(function(d){ total+=d.amount; var c=d.vehicle||"未知"; byCat[c]=(byCat[c]||0)+d.amount; cntCat[c]=(cntCat[c]||0)+1; });
-  var html='<div class="kv"><span class="k">每天自动扣款合计（现行 · 快照同步）</span><b class="num">¥'+fmtInt(total)+' · '+plans.length+' 只</b></div>';
+  var html='<div class="kv"><span class="k">每天自动扣款合计（现行 · 快照同步）</span><b class="num">¥'+fmtDca(total)+' · '+plans.length+' 只</b></div>';
   Object.keys(byCat).sort(function(a,b){return byCat[b]-byCat[a];}).forEach(function(c){
-    html+='<div class="kv"><span class="k">'+esc(c)+' · '+cntCat[c]+' 只计划</span><span class="num">¥'+fmtInt(byCat[c])+' / 天</span></div>';
+    html+='<div class="kv"><span class="k">'+esc(c)+' · '+cntCat[c]+' 只计划</span><span class="num">¥'+fmtDca(byCat[c])+' / 天</span></div>';
   });
-  if(total!==DCA_DAILY) html+='<div class="note" style="color:var(--up);font-weight:700">明细合计与现行 ¥'+fmtInt(DCA_DAILY)+' 不一致，以支付宝现行计划为准。</div>';
+  if(Math.abs(total-DCA_DAILY)>0.01) html+='<div class="note" style="color:var(--up);font-weight:700">明细合计与现行 ¥'+fmtDca(DCA_DAILY)+' 不一致，以支付宝现行计划为准。</div>';
   $("dcaSummary").innerHTML=html;
 }
 
@@ -1435,9 +1444,9 @@ if(!isNum(s.extra_tier)) missingKey.push("建议额外档");
 var kpis=[
 ["建议额外档", tierText(isNum(s.extra_recommended)?s.extra_recommended:s.extra_tier)],
 ["实际额外（自行执行，不限档位）", extraActual!=null?fmtMoney(extraActual):"未知"],
-["计划总额（定投+建议额外）", isNum(s.planned_total)?fmtMoney(s.planned_total):"未知"],
-["实际总额（定投+实际额外）", isNum(s.actual_total)?fmtMoney(s.actual_total):(isNum(s.day_total)?fmtMoney(s.day_total):"未知")],
-["其中定投（现行）", "¥"+fmtInt(DCA_DAILY)],
+["计划总额（定投+建议额外）", isNum(s.planned_total)?fmtMoney2(s.planned_total):"未知"],
+["实际总额（定投+实际额外）", isNum(s.actual_total)?fmtMoney2(s.actual_total):(isNum(s.day_total)?fmtMoney2(s.day_total):"未知")],
+["其中定投（现行）", "¥"+fmtDca(isNum(s.dca_amount)?s.dca_amount:DCA_DAILY)],
 ["执行 / 决策状态", (s.execution_status||"未知")+" / "+(s.decision_status||"未知")],
 ["策略状态", missingKey.length?("待核实（缺："+missingKey.join("、")+"）"):"数据齐备"]
 ];
