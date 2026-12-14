@@ -1172,7 +1172,12 @@ function fmtDca(x){ if(!isNum(x)) return "—"; return Math.abs(x-Math.round(x))
   Object.keys(byCat).forEach(function(c){
     html+='<div class="kv"><span class="k">'+esc(c)+' · '+cntCat[c]+' 只计划</span><span class="num">¥'+fmtDca(byCat[c])+' / 天</span></div>';
   });
-  if(Math.abs(total-DCA_DAILY)>0.01) html+='<div class="note" style="color:var(--up);font-weight:700">明细合计 ¥'+fmtDca(total)+' 与现行 ¥'+fmtDca(DCA_DAILY)+' 不一致，明细待同步，以支付宝现行计划为准。</div>';
+  if(Math.abs(total-DCA_DAILY)>0.01){
+    var _d2=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Shanghai"}));
+    var _key2=_d2.getFullYear()*10000+(_d2.getMonth()+1)*100+_d2.getDate();
+    if(_key2<20261215&&Math.abs(total-2946.66)<0.01) html+='<div class="note">明细为 2026-12-15 起新计划（¥2,946.66/天 · 32 只），今日仍按 ¥2,680 扣款。</div>';
+    else html+='<div class="note" style="color:var(--up);font-weight:700">明细合计 ¥'+fmtDca(total)+' 与现行 ¥'+fmtDca(DCA_DAILY)+' 不一致，明细待同步，以支付宝现行计划为准。</div>';
+  }
   $("dcaSummary").innerHTML=html;
 })();
 
@@ -1377,7 +1382,12 @@ function renderDcaPlans(plans){
   Object.keys(byCat).sort(function(a,b){return byCat[b]-byCat[a];}).forEach(function(c){
     html+='<div class="kv"><span class="k">'+esc(c)+' · '+cntCat[c]+' 只计划</span><span class="num">¥'+fmtDca(byCat[c])+' / 天</span></div>';
   });
-  if(Math.abs(total-DCA_DAILY)>0.01) html+='<div class="note" style="color:var(--up);font-weight:700">明细合计与现行 ¥'+fmtDca(DCA_DAILY)+' 不一致，以支付宝现行计划为准。</div>';
+  if(Math.abs(total-DCA_DAILY)>0.01){
+    var _d=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Shanghai"}));
+    var _key=_d.getFullYear()*10000+(_d.getMonth()+1)*100+_d.getDate();
+    if(_key<20261215&&Math.abs(total-2946.66)<0.01) html+='<div class="note">明细为 2026-12-15 起新计划（¥2,946.66/天 · 32 只），今日仍按 ¥2,680 扣款。</div>';
+    else html+='<div class="note" style="color:var(--up);font-weight:700">明细合计与现行 ¥'+fmtDca(DCA_DAILY)+' 不一致，以支付宝现行计划为准。</div>';
+  }
   $("dcaSummary").innerHTML=html;
 }
 
