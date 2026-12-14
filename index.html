@@ -288,7 +288,7 @@ footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-si
       <div class="note" id="fundsNote"></div>
     </div>
 
-    <h2 class="sec-title">每日定投 · 30 只计划 · ¥2,670/天</h2>
+    <h2 class="sec-title">每日定投 · <span id="dcaTitleMeta">32 只计划 · ¥2,946.66/天（2026-12-15 起）</span></h2>
     <div class="card">
       <div id="dcaSummary"></div>
       <div class="table-scroll"><table>
@@ -1389,6 +1389,7 @@ function renderDcaPlans(plans){
     else html+='<div class="note" style="color:var(--up);font-weight:700">明细合计与现行 ¥'+fmtDca(DCA_DAILY)+' 不一致，以支付宝现行计划为准。</div>';
   }
   $("dcaSummary").innerHTML=html;
+  var _tm=$("dcaTitleMeta"); if(_tm) _tm.textContent=plans.length+" 只计划 · ¥"+fmtDca(total)+"/天";
 }
 
 var FUNDS=[];
